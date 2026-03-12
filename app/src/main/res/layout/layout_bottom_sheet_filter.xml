@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_bottom_sheet_white"
+    android:orientation="vertical"
+    android:padding="24dp">
+
+    <View
+        android:layout_width="40dp"
+        android:layout_height="4dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginBottom="16dp"
+        android:background="#E5E7EB" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="16dp"
+        android:text="Filter by Category"
+        android:textColor="#111111"
+        android:textSize="20sp"
+        android:textStyle="bold" />
+
+    <RadioGroup
+        android:id="@+id/rgCategories"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <RadioButton
+            android:id="@+id/rbAll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            app:buttonTint="@color/radio_teal_tint"
+            android:text="All Categories"
+            android:textColor="#4B5563"
+            android:textSize="16sp" />
+
+        <RadioButton
+            android:id="@+id/rbBusiness"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            app:buttonTint="@color/radio_teal_tint"
+            android:text="Business"
+            android:textColor="#4B5563"
+            android:textSize="16sp" />
+
+        <RadioButton
+            android:id="@+id/rbCommunication"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            app:buttonTint="@color/radio_teal_tint"
+            android:text="Communication"
+            android:textColor="#4B5563"
+            android:textSize="16sp" />
+
+        <RadioButton
+            android:id="@+id/rbEngineering"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            app:buttonTint="@color/radio_teal_tint"
+            android:text="Engineering"
+            android:textColor="#4B5563"
+            android:textSize="16sp" />
+
+        <RadioButton
+            android:id="@+id/rbHealthcare"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            app:buttonTint="@color/radio_teal_tint"
+            android:text="Healthcare"
+            android:textColor="#4B5563"
+            android:textSize="16sp" />
+
+        <RadioButton
+            android:id="@+id/rbTechnology"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            app:buttonTint="@color/radio_teal_tint"
+            android:text="Technology"
+            android:textColor="#4B5563"
+            android:textSize="16sp" />
+    </RadioGroup>
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnApplyFilter"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginTop="8dp"
+        android:backgroundTint="#14B8A6"
+        android:text="Apply Filter"
+        android:textAllCaps="false"
+        android:textColor="@android:color/white"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        app:cornerRadius="12dp" />
+
+</LinearLayout>

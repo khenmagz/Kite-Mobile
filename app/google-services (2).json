@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "612871580014",
+    "project_id": "kite-85fc0",
+    "storage_bucket": "kite-85fc0.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:612871580014:android:8795acd01d861a3280797f",
+        "android_client_info": {
+          "package_name": "com.example.kite"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "612871580014-qd7irkktje49iq829jd2eji0384006t0.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.kite",
+            "certificate_hash": "b85802b70ecee80bdc974ec38f8c1cbfbbb1c7e0"
+          }
+        },
+        {
+          "client_id": "612871580014-u80lqtu6m6lr0de8vlt1eh7335hcvsqa.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCRYU_ekV982vZO1Z1AXrHRgOfqRFt2tfM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "612871580014-u80lqtu6m6lr0de8vlt1eh7335hcvsqa.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

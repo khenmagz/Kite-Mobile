@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "612871580014",
+    "project_id": "kite-85fc0",
+    "storage_bucket": "kite-85fc0.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:612871580014:android:8795acd01d861a3280797f",
+        "android_client_info": {
+          "package_name": "com.example.kite"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCRYU_ekV982vZO1Z1AXrHRgOfqRFt2tfM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">Kite</string>
+    <!-- TODO: Remove or change this placeholder text -->
+    <string name="hello_blank_fragment">Hello blank fragment</string>
+
+    <string name="default_web_client_id">
+    612871580014-u80lqtu6m6lr0de8vlt1eh7335hcvsqa.apps.googleusercontent.com
+    </string>
+
+    <string-array name="education_choices">
+        <item>Select your education</item>
+        <item>Elementary Student</item>
+        <item>High School Student</item>
+        <item>Senior High School Student</item>
+        <item>College Student</item>
+        <item>Graduate</item>
+        <item>Working Professional</item>
+        <item>Other</item>
+    </string-array>
+
+</resources>

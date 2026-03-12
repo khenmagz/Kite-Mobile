@@ -1,0 +1,14 @@
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <!-- Solid background color of your bottom sheet -->
+    <solid android:color="@color/white"/>
+
+    <!-- Only round top corners -->
+    <corners
+        android:topLeftRadius="32dp"
+        android:topRightRadius="32dp"
+        android:bottomLeftRadius="0dp"
+        android:bottomRightRadius="0dp"/>
+    <stroke
+        android:width="2dp"
+        android:color="#007A6C"/>
+</shape>

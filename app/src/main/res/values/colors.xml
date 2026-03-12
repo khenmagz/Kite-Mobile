@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="darkcyan">#186467</color>
+    <color name="turquoise">#2bd4bd</color>
+    <color name="btn_color">#43A393</color>
+    <color name="gray">#808080</color>
+    <color name="bottomsheet_background">#12AE9D</color>
+    <color name="dark_navy">#124244</color>
+    <color name="dark_touch">#0F1E2A</color>
+    <color name="red">#E63946</color>
+    <color name="teal_700">#00897B</color>
+
+</resources>
