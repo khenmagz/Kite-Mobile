@@ -18,6 +18,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import fragments.AnalyzingFragment
+import fragments.CertificateRevealDialogFragment
 import fragments.CoursesFragment
 import fragments.CurriculumFragment
 import fragments.HomeFragment
@@ -26,9 +27,10 @@ import fragments.LoadingAiDialogFragment
 import fragments.MailFragment
 import fragments.ProfileFragment
 import fragments.QuizDialogFragment
+import fragments.QuizResultDialogFragment
 import fragments.ResultFragment
 import fragments.SavingLessonsFragment
-import fragments.SearchFragment
+
 class HomeActivity : AppCompatActivity() {
 
     private lateinit var auth: FirebaseAuth
@@ -77,11 +79,6 @@ class HomeActivity : AppCompatActivity() {
                     }
                 }
 
-                R.id.nav_search -> {
-                    switchFragment(SearchFragment::class.java.simpleName)
-                    true
-                }
-
                 R.id.nav_mail -> {
                     switchFragment(MailFragment::class.java.simpleName)
                     true
@@ -102,6 +99,10 @@ class HomeActivity : AppCompatActivity() {
                     fm: FragmentManager,
                     fragment: Fragment
                 ) {
+
+                    if (fragment is CertificateRevealDialogFragment) {
+                        return
+                    }
                     if (fragment is AssessmentFragment ||
                         fragment is ResultFragment ||
                         fragment is AnalyzingFragment ||
@@ -109,7 +110,8 @@ class HomeActivity : AppCompatActivity() {
                         fragment is LessonDetailFragment ||
                         fragment is SavingLessonsFragment ||
                         fragment is QuizDialogFragment ||
-                        fragment is LoadingAiDialogFragment
+                        fragment is LoadingAiDialogFragment ||
+                        fragment is QuizResultDialogFragment
                     ) {
                         hideBottomNav()
                     } else {
@@ -147,7 +149,6 @@ class HomeActivity : AppCompatActivity() {
                 HomeFragment::class.java.simpleName -> HomeFragment()
                 CoursesFragment::class.java.simpleName -> CoursesFragment()
                 ProfileFragment::class.java.simpleName -> ProfileFragment()
-                SearchFragment::class.java.simpleName -> SearchFragment()
                 MailFragment::class.java.simpleName -> MailFragment()
                 else -> return
             }

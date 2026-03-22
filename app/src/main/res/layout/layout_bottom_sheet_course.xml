@@ -1,17 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.constraintlayout.widget.ConstraintLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@android:color/transparent">
 
-    <ImageView
-        android:id="@+id/ivSheetHeaderImage"
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardHeaderImage"
         android:layout_width="match_parent"
-        android:layout_height="250dp"
-        android:scaleType="centerCrop"
-        android:background="#D1D5DB"
-        app:layout_constraintTop_toTopOf="parent" />
+        android:layout_height="320dp"
+        app:cardCornerRadius="24dp"
+        app:cardElevation="0dp"
+        app:strokeWidth="0dp"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <ImageView
+            android:id="@+id/ivSheetHeaderImage"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            android:background="#D1D5DB" />
+
+    </com.google.android.material.card.MaterialCardView>
 
     <TextView
         android:id="@+id/tvSheetCategory"
@@ -20,24 +31,25 @@
         android:layout_marginTop="16dp"
         android:layout_marginEnd="16dp"
         android:background="@drawable/bg_circle_avatar"
-        android:backgroundTint="#F3F4F6"
+        android:backgroundTint="#E5E7EB"
         android:paddingHorizontal="16dp"
         android:paddingVertical="6dp"
         android:text="Business"
         android:textColor="#111111"
-        android:textSize="14sp"
+        android:textSize="16sp"
         android:textStyle="bold"
+        android:elevation="2dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="-40dp"
+        android:layout_marginTop="280dp"
         android:background="@drawable/bg_bottom_sheet_teal"
         android:orientation="vertical"
         android:padding="24dp"
-        app:layout_constraintTop_toBottomOf="@id/ivSheetHeaderImage"
+        app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintBottom_toBottomOf="parent">
 
         <RelativeLayout
@@ -50,44 +62,31 @@
                 android:layout_height="wrap_content"
                 android:layout_alignParentStart="true"
                 android:layout_toStartOf="@+id/ivFavorite"
+                android:layout_marginEnd="16dp"
                 android:text="Marketing 101"
                 android:textColor="@android:color/white"
-                android:textSize="28sp"
+                android:textSize="32sp"
                 android:textStyle="bold" />
 
             <ImageView
                 android:id="@+id/ivFavorite"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
                 android:layout_alignParentEnd="true"
                 android:layout_centerVertical="true"
-                android:src="@android:drawable/ic_menu_myplaces"
+                android:src="@drawable/ic_favorite_border"
                 app:tint="@android:color/white" />
         </RelativeLayout>
 
         <TextView
-            android:id="@+id/tvSheetLevel"
+            android:id="@+id/tvSheetType"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Intermediate level"
+            android:text="Licensure"
+            android:textAllCaps="true"
             android:textColor="@android:color/white"
             android:textSize="16sp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Participant: ⭐⭐⭐⭐⭐ 5.0 Star Rating"
-                android:textColor="@android:color/white"
-                android:textSize="14sp" />
-        </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -109,26 +108,16 @@
                 android:layout_marginStart="8dp"
                 android:text="20 Lessons"
                 android:textColor="@android:color/white"
-                android:textSize="14sp" />
+                android:textSize="16sp" />
         </LinearLayout>
-
-        <com.google.android.material.button.MaterialButton
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:backgroundTint="#064E3B"
-            android:text="Enroll For Free!"
-            android:textAllCaps="false"
-            android:textColor="@android:color/white"
-            app:cornerRadius="8dp" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="24dp"
             android:text="Course Details:"
             android:textColor="@android:color/white"
-            android:textSize="18sp"
+            android:textSize="22sp"
             android:textStyle="bold" />
 
         <TextView
@@ -139,7 +128,7 @@
             android:lineSpacingExtra="4dp"
             android:text="Course description goes here..."
             android:textColor="#F3F4F6"
-            android:textSize="14sp" />
+            android:textSize="16sp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnStartCourse"
@@ -147,13 +136,12 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
             android:layout_marginBottom="16dp"
-            android:backgroundTint="#4ADE80"
+            android:backgroundTint="@android:color/white"
             android:text="Start Course!"
             android:textAllCaps="false"
-            android:textColor="#111111"
+            android:textColor="#15A693"
             android:textStyle="bold"
             app:cornerRadius="8dp" />
 
     </LinearLayout>
-
 </androidx.constraintlayout.widget.ConstraintLayout>

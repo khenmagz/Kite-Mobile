@@ -11,10 +11,6 @@
         android:icon="@drawable/courses_icon"
         android:title="Courses" />
 
-    <item
-        android:id="@+id/nav_search"
-        android:icon="@drawable/search_icon"
-        android:title="Search" />
 
     <item
         android:id="@+id/nav_mail"

@@ -44,7 +44,7 @@
                 android:layout_alignParentStart="true"
                 android:text="Course Progress"
                 android:textColor="#6B7280"
-                android:textSize="14sp" />
+                android:textSize="16sp" />
 
             <TextView
                 android:id="@+id/tvProgressPercent"
@@ -53,7 +53,7 @@
                 android:layout_alignParentEnd="true"
                 android:text="0%"
                 android:textColor="#14B8A6"
-                android:textSize="14sp"
+                android:textSize="16sp"
                 android:textStyle="bold" />
         </RelativeLayout>
 

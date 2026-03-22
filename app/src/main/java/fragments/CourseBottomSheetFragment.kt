@@ -1,5 +1,6 @@
 package fragments
 
+import android.app.Dialog
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -7,11 +8,36 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.TextView
-import coil.load // 🔥 Imported Coil
+import android.widget.Toast
+import androidx.fragment.app.activityViewModels
+import coil.load
 import com.example.kite.R
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
 
 class CourseBottomSheetFragment : BottomSheetDialogFragment() {
+
+    private val db = FirebaseFirestore.getInstance()
+    private val mainViewModel: MainViewModel by activityViewModels()
+    private val auth = FirebaseAuth.getInstance()
+
+    private var isFavorite = false
+    private lateinit var ivFavorite: ImageView
+
+    // 🔥 THE FIX: Override the dialog creation to nuke the background permanently!
+    override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
+        val dialog = super.onCreateDialog(savedInstanceState) as BottomSheetDialog
+        dialog.setOnShowListener { dialogInterface ->
+            val bottomSheetDialog = dialogInterface as BottomSheetDialog
+            val bottomSheet = bottomSheetDialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            bottomSheet?.setBackgroundResource(android.R.color.transparent)
+        }
+        return dialog
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
@@ -27,19 +53,27 @@ class CourseBottomSheetFragment : BottomSheetDialogFragment() {
 
         val tvTitle = view.findViewById<TextView>(R.id.tvSheetTitle)
         val tvCategory = view.findViewById<TextView>(R.id.tvSheetCategory)
+        val tvType = view.findViewById<TextView>(R.id.tvSheetType)
         val tvDescription = view.findViewById<TextView>(R.id.tvSheetDescription)
         val tvDuration = view.findViewById<TextView>(R.id.tvSheetDuration)
-        val ivSheetHeaderImage = view.findViewById<ImageView>(R.id.ivSheetHeaderImage) // 🔥 Added this
-
+        val ivSheetHeaderImage = view.findViewById<ImageView>(R.id.ivSheetHeaderImage)
+        ivFavorite = view.findViewById(R.id.ivFavorite)
         val btnStartCourse = view.findViewById<Button>(R.id.btnStartCourse)
 
+        val courseId = arguments?.getString("courseId") ?: return
+        val category = arguments?.getString("category") ?: "Uncategorized"
+        val courseTitle = arguments?.getString("title") ?: "Course Title"
+
         arguments?.let {
-            tvTitle.text = it.getString("title") ?: "Course Title"
-            tvCategory.text = it.getString("category") ?: "Category"
+            tvTitle.text = courseTitle
+            tvCategory.text = category
+
+            val rawType = it.getString("type") ?: "Standard"
+            tvType.text = rawType.replace("_", " ")
+
             tvDescription.text = it.getString("description") ?: "No description available."
             tvDuration.text = it.getString("duration") ?: "Unknown duration"
 
-            // 🔥 Load the image!
             val imageUrl = it.getString("imageUrl") ?: ""
             if (imageUrl.isNotEmpty()) {
                 ivSheetHeaderImage.load(imageUrl) {
@@ -50,17 +84,26 @@ class CourseBottomSheetFragment : BottomSheetDialogFragment() {
             }
         }
 
+        checkFavoriteStatus(courseTitle)
+
+        ivFavorite.setOnClickListener {
+            toggleFavorite(courseTitle)
+        }
+
         btnStartCourse.setOnClickListener {
+            btnStartCourse.isEnabled = false
+            btnStartCourse.text = "Loading..."
+
+            mainViewModel.clearCurrentLessons()
+
+            recordUniqueEnrollment(courseId, category)
+
             dismiss()
 
-            val passedCategory = arguments?.getString("category") ?: "technology"
-            val passedTitle = arguments?.getString("title") ?: "Course Title"
-            val passedCareer = passedTitle
-
             val curriculumFragment = CurriculumFragment.newInstance(
-                category = passedCategory,
-                career = passedCareer,
-                title = passedTitle
+                category = category,
+                career = courseId,
+                title = courseTitle
             )
 
             requireActivity().supportFragmentManager.beginTransaction()
@@ -70,16 +113,108 @@ class CourseBottomSheetFragment : BottomSheetDialogFragment() {
         }
     }
 
+    // ==========================================
+    // ANALYTICS: YOUTUBE-STYLE VIEW TRACKING
+    // ==========================================
+    private fun recordUniqueEnrollment(courseId: String, categoryId: String) {
+        val userId = auth.currentUser?.uid
+        if (userId == null || courseId.isEmpty() || categoryId == "Uncategorized") return
+
+        val dbCategoryKey = categoryId.lowercase().replace(" ", "_")
+
+        val userRef = db.collection("users").document(userId)
+
+        userRef.get().addOnSuccessListener { doc ->
+            val enrolledCareers = doc.get("enrolled_careers") as? Map<String, Boolean> ?: emptyMap()
+            val enrolledCategories = doc.get("enrolled_categories") as? Map<String, Boolean> ?: emptyMap()
+
+            val hasEnrolledCareer = enrolledCareers[courseId] == true
+            val hasEnrolledCategory = enrolledCategories[dbCategoryKey] == true
+
+            if (hasEnrolledCareer) {
+                android.util.Log.d("AnalyticsDebug", "⏭️ User already enrolled in this career. No increment.")
+                return@addOnSuccessListener
+            }
+
+            val batch = db.batch()
+
+            val categoryRef = db.collection("career_categories").document(dbCategoryKey)
+            val careerRef = categoryRef.collection("careers").document(courseId)
+
+            // Update the specific nested Career
+            batch.update(careerRef, "enrollmentCount", FieldValue.increment(1))
+            batch.set(userRef, hashMapOf("enrolled_careers" to hashMapOf(courseId to true)), SetOptions.merge())
+
+            // Update the Category
+            if (!hasEnrolledCategory) {
+                batch.update(categoryRef, "enrollmentCount", FieldValue.increment(1))
+                batch.set(userRef, hashMapOf("enrolled_categories" to hashMapOf(dbCategoryKey to true)), SetOptions.merge())
+            }
+
+            // Commit all changes simultaneously
+            batch.commit()
+                .addOnSuccessListener {
+                    android.util.Log.d("AnalyticsDebug", "✅ SUCCESS: Unique enrollment counts updated!")
+                }
+                .addOnFailureListener { e ->
+                    android.util.Log.e("AnalyticsDebug", "❌ FIREBASE ERROR: ${e.message}")
+                }
+        }
+    }
+
+    // ==========================================
+    // FAVORITE LOGIC
+    // ==========================================
+    private fun checkFavoriteStatus(careerTitle: String) {
+        val userId = auth.currentUser?.uid ?: return
+
+        db.collection("users").document(userId).get()
+            .addOnSuccessListener { document ->
+                if (document.exists()) {
+                    val favorites = document.get("favorites") as? List<String> ?: listOf()
+                    isFavorite = favorites.contains(careerTitle)
+                    updateFavoriteIcon()
+                }
+            }
+    }
+
+    private fun toggleFavorite(careerTitle: String) {
+        val userId = auth.currentUser?.uid ?: return
+        val userRef = db.collection("users").document(userId)
+
+        if (isFavorite) {
+            userRef.update("favorites", FieldValue.arrayRemove(careerTitle))
+            isFavorite = false
+            Toast.makeText(context, "Removed from Favorites", Toast.LENGTH_SHORT).show()
+        } else {
+            userRef.update("favorites", FieldValue.arrayUnion(careerTitle))
+            isFavorite = true
+            Toast.makeText(context, "Added to Favorites!", Toast.LENGTH_SHORT).show()
+        }
+        updateFavoriteIcon()
+    }
+
+    private fun updateFavoriteIcon() {
+        if (isFavorite) {
+            ivFavorite.setImageResource(R.drawable.ic_favorite_filled)
+            ivFavorite.setColorFilter(android.graphics.Color.RED)
+        } else {
+            ivFavorite.setImageResource(R.drawable.ic_favorite_border)
+            ivFavorite.setColorFilter(android.graphics.Color.WHITE)
+        }
+    }
+
     companion object {
-        // 🔥 Added imageUrl to the parameters
-        fun newInstance(title: String, category: String, description: String, duration: String, imageUrl: String): CourseBottomSheetFragment {
+        fun newInstance(courseId: String, title: String, category: String, description: String, duration: String, imageUrl: String, type: String): CourseBottomSheetFragment {
             val fragment = CourseBottomSheetFragment()
             val args = Bundle()
+            args.putString("courseId", courseId)
             args.putString("title", title)
             args.putString("category", category)
             args.putString("description", description)
             args.putString("duration", duration)
-            args.putString("imageUrl", imageUrl) // Passed it here
+            args.putString("imageUrl", imageUrl)
+            args.putString("type", type)
             fragment.arguments = args
             return fragment
         }

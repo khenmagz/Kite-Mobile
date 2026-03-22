@@ -11,26 +11,25 @@ import android.os.Bundle
 import android.os.Environment
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.AutoCompleteTextView
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.FileProvider
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
+import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
-import com.cloudinary.Cloudinary
-import com.cloudinary.utils.ObjectUtils
 import com.example.kite.R
 import com.google.android.material.imageview.ShapeableImageView
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -38,6 +37,9 @@ import java.util.Locale
 import kotlin.math.abs
 
 class ProfileFragment : Fragment(R.layout.fragment_profile) {
+
+    private lateinit var shimmerProfileLayout: com.facebook.shimmer.ShimmerFrameLayout
+    private lateinit var profileContentContainer: ConstraintLayout
 
     private lateinit var avatarContainer: FrameLayout
     private lateinit var avatarLetterTv: TextView
@@ -48,34 +50,43 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
     private lateinit var emailTv: TextView
     private lateinit var topCareerTv: TextView
     private lateinit var logoutBtn: ImageView
+    private lateinit var educationLevelTv: TextView
+    private lateinit var editProfileBtn: ImageView
+
+    // 🔥 NEW: Certificate Views
+    private lateinit var rvCertificates: RecyclerView
+    private lateinit var emptyCertTv: TextView
 
     private val mainViewModel: MainViewModel by activityViewModels()
     private val auth = FirebaseAuth.getInstance()
-    private val db = FirebaseFirestore.getInstance()
-
-    // 🔥 Initialize Cloudinary
-    private val cloudinary = Cloudinary(mapOf(
-        "cloud_name" to "di2nngy2w", // Replace these!
-        "api_key" to "YOUR_API_KEY",
-        "api_secret" to "YOUR_API_SECRET"
-    ))
 
     private var currentPhotoUri: Uri? = null
 
-    // Launcher for Gallery
+    private var currentFirstName = ""
+    private var currentLastName = ""
+    private var currentEducationLevel = ""
+
     private val galleryLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        uri?.let { uploadImageToCloudinary(it) }
+        uri?.let {
+            Toast.makeText(requireContext(), "Uploading...", Toast.LENGTH_SHORT).show()
+            mainViewModel.uploadProfilePicture(it, requireContext().applicationContext)
+        }
     }
 
-    // Launcher for Camera
     private val cameraLauncher = registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         if (success && currentPhotoUri != null) {
-            uploadImageToCloudinary(currentPhotoUri!!)
+            Toast.makeText(requireContext(), "Uploading...", Toast.LENGTH_SHORT).show()
+            mainViewModel.uploadProfilePicture(currentPhotoUri!!, requireContext().applicationContext)
         }
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+
+        shimmerProfileLayout = view.findViewById(R.id.shimmerProfileLayout)
+        profileContentContainer = view.findViewById(R.id.profileContentContainer)
+
+        shimmerProfileLayout.startShimmer()
 
         avatarContainer = view.findViewById(R.id.avatarContainer)
         avatarLetterTv = view.findViewById(R.id.avatarLetterTv)
@@ -86,17 +97,28 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
         emailTv = view.findViewById(R.id.emailTv)
         topCareerTv = view.findViewById(R.id.courseTv)
         logoutBtn = view.findViewById(R.id.logoutBtn)
+        educationLevelTv = view.findViewById(R.id.educationLevelTv)
+        editProfileBtn = view.findViewById(R.id.editProfileBtn)
+
+        // Bind Certificate views
+        rvCertificates = view.findViewById(R.id.rvCertificates)
+        emptyCertTv = view.findViewById(R.id.emptyCertTv)
 
         logoutBtn.setOnClickListener { showLogoutConfirmationDialog() }
-
-        // 🔥 Open the choice dialog when they click the camera icon!
-        editAvatarBtn.setOnClickListener {
-            showImagePickerDialog()
-        }
+        editAvatarBtn.setOnClickListener { showImagePickerDialog() }
+        editProfileBtn.setOnClickListener { showEditProfileDialog() }
 
         mainViewModel.startUserListener()
         mainViewModel.userData.observe(viewLifecycleOwner) { data ->
             applyUserData(data)
+        }
+    }
+
+    private fun stopShimmerAndShowContent() {
+        if (shimmerProfileLayout.visibility == View.VISIBLE) {
+            shimmerProfileLayout.stopShimmer()
+            shimmerProfileLayout.visibility = View.GONE
+            profileContentContainer.visibility = View.VISIBLE
         }
     }
 
@@ -120,7 +142,6 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
     private fun openCamera() {
         try {
             val photoFile = createImageFile()
-            // Make sure your authority matches your package name in AndroidManifest!
             currentPhotoUri = FileProvider.getUriForFile(
                 requireContext(),
                 "${requireContext().packageName}.provider",
@@ -138,85 +159,79 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
         return File.createTempFile("JPEG_${timeStamp}_", ".jpg", storageDir)
     }
 
+    @Suppress("UNCHECKED_CAST")
     private fun applyUserData(data: Map<String, Any>) {
         val displayName = data["displayName"] as? String ?: "User"
         val email = data["email"] as? String ?: "No Email"
         val photoUrl = data["photoUrl"] as? String
 
+        currentEducationLevel = data["educationLevel"] as? String ?: "Not specified"
+
         val nameParts = displayName.trim().split("\\s+".toRegex())
-        val firstName = nameParts.firstOrNull() ?: "User"
-        val lastName = if (nameParts.size > 1) nameParts.drop(1).joinToString(" ") else ""
+        currentFirstName = nameParts.firstOrNull() ?: "User"
+        currentLastName = if (nameParts.size > 1) nameParts.drop(1).joinToString(" ") else ""
 
-        firstNameTv.text = firstName
-        lastNameTv.text = lastName
+        firstNameTv.text = currentFirstName
+        lastNameTv.text = currentLastName
         emailTv.text = email
+        educationLevelTv.text = currentEducationLevel
 
-        // Update UI based on if they have a photo or not
         if (!photoUrl.isNullOrEmpty()) {
             ivProfilePic.visibility = View.VISIBLE
             avatarLetterTv.visibility = View.GONE
-            Glide.with(this).load(photoUrl).into(ivProfilePic)
+            if (isAdded) Glide.with(requireContext()).load(photoUrl).into(ivProfilePic)
         } else {
             ivProfilePic.visibility = View.GONE
             avatarLetterTv.visibility = View.VISIBLE
-            val colorHex = AppCache.getAvatarColorHex(firstName)
-            avatarLetterTv.text = firstName.firstOrNull()?.uppercase() ?: "U"
+            val colorHex = AppCache.getAvatarColorHex(currentFirstName)
+            avatarLetterTv.text = currentFirstName.firstOrNull()?.uppercase() ?: "U"
             avatarContainer.backgroundTintList = ColorStateList.valueOf(Color.parseColor(colorHex))
         }
 
+        // 🔥 Extract and display the Certificates
+        val earnedCerts = data["earnedCertificates"] as? List<Map<String, String>> ?: emptyList()
+        if (earnedCerts.isEmpty()) {
+            rvCertificates.visibility = View.GONE
+            emptyCertTv.visibility = View.VISIBLE
+        } else {
+            emptyCertTv.visibility = View.GONE
+            rvCertificates.visibility = View.VISIBLE
+            rvCertificates.adapter = CertificateAdapter(earnedCerts)
+        }
+
         val topCareerId = data["topCareer"] as? String ?: ""
+
         if (topCareerId.isNotEmpty()) {
             mainViewModel.getCategoryData(topCareerId) { categoryData ->
                 if (!isAdded) return@getCategoryData
-                topCareerTv.text = categoryData?.get("title") as? String ?: topCareerId
+                val title = categoryData?.get("title") as? String ?: topCareerId.replaceFirstChar { it.uppercase() }
+                topCareerTv.text = title
+                stopShimmerAndShowContent()
             }
         } else {
             topCareerTv.text = "Not specified"
+            stopShimmerAndShowContent()
         }
     }
 
-    private fun uploadImageToCloudinary(imageUri: Uri) {
-        Toast.makeText(requireContext(), "Uploading...", Toast.LENGTH_SHORT).show()
+    private fun showEditProfileDialog() {
+        val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_edit_profile, null)
+        val etFirstName = dialogView.findViewById<EditText>(R.id.etEditFirstName)
+        val etLastName = dialogView.findViewById<EditText>(R.id.etEditLastName)
+        val dropdownEducation = dialogView.findViewById<AutoCompleteTextView>(R.id.dropdownEditEducation)
+        val btnCancel = dialogView.findViewById<Button>(R.id.btnCancelEdit)
+        val btnSave = dialogView.findViewById<Button>(R.id.btnSaveEdit)
 
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val inputStream = requireContext().contentResolver.openInputStream(imageUri)
+        etFirstName.setText(currentFirstName)
+        etLastName.setText(currentLastName)
 
-                // 🔥 Replace "YOUR_UNSIGNED_PRESET" with your actual Cloudinary upload preset!
-                val uploadResult = cloudinary.uploader().unsignedUpload(
-                    inputStream,
-                    "kite_avatars",
-                    ObjectUtils.emptyMap()
-                )
+        val educationOptions = arrayOf("Highschool", "College", "Gap year", "Undergrad")
+        val adapter = ArrayAdapter(requireContext(), android.R.layout.simple_dropdown_item_1line, educationOptions)
+        dropdownEducation.setAdapter(adapter)
 
-                val secureUrl = uploadResult["secure_url"] as String
-
-                withContext(Dispatchers.Main) {
-                    savePhotoUrlToFirestore(secureUrl)
-                }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(requireContext(), "Upload failed: ${e.message}", Toast.LENGTH_SHORT).show()
-                }
-            }
+        if (educationOptions.contains(currentEducationLevel)) {
+            dropdownEducation.setText(currentEducationLevel, false)
         }
-    }
-
-    private fun savePhotoUrlToFirestore(url: String) {
-        val userId = auth.currentUser?.uid ?: return
-        db.collection("users").document(userId)
-            .update("photoUrl", url)
-            .addOnSuccessListener {
-                Toast.makeText(requireContext(), "Profile picture updated!", Toast.LENGTH_SHORT).show()
-            }
-            .addOnFailureListener {
-                Toast.makeText(requireContext(), "Failed to save.", Toast.LENGTH_SHORT).show()
-            }
-    }
-
-    private fun showLogoutConfirmationDialog() {
-        val dialogView = LayoutInflater.from(requireContext())
-            .inflate(R.layout.dialog_logout_confirmation, null)
 
         val dialog = AlertDialog.Builder(requireContext())
             .setView(dialogView)
@@ -224,19 +239,79 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
 
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
 
+        btnCancel.setOnClickListener { dialog.dismiss() }
+
+        btnSave.setOnClickListener {
+            val newFirst = etFirstName.text.toString().trim()
+            val newLast = etLastName.text.toString().trim()
+            val newEd = dropdownEducation.text.toString().trim()
+
+            if (newFirst.isEmpty()) {
+                Toast.makeText(requireContext(), "First name cannot be empty", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+
+            mainViewModel.updateUserProfile(newFirst, newLast, newEd, requireContext())
+            dialog.dismiss()
+        }
+
+        dialog.show()
+    }
+
+    private fun showLogoutConfirmationDialog() {
+        val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_logout_confirmation, null)
+        val dialog = AlertDialog.Builder(requireContext()).setView(dialogView).create()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialogView.findViewById<Button>(R.id.btnCancelLogout).setOnClickListener { dialog.dismiss() }
 
         dialogView.findViewById<Button>(R.id.btnConfirmLogout).setOnClickListener {
             dialog.dismiss()
             auth.signOut()
-            startActivity(
-                Intent(requireContext(), MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            startActivity(Intent(requireContext(), MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            })
+        }
+        dialog.show()
+    }
+
+    // 🔥 NEW: Inner Adapter to render the Certificates List
+    inner class CertificateAdapter(private val certs: List<Map<String, String>>) :
+        RecyclerView.Adapter<CertificateAdapter.CertViewHolder>() {
+
+        inner class CertViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+            val title: TextView = view.findViewById(R.id.tvItemCertTitle)
+            val date: TextView = view.findViewById(R.id.tvItemCertDate)
+
+            init {
+                view.setOnClickListener {
+                    val cert = certs[adapterPosition]
+                    val fullName = "$currentFirstName $currentLastName".trim()
+                    val userId = auth.currentUser?.uid ?: "UNKNOWN"
+
+                    // Re-launch the Reveal Dialog!
+                    val revealDialog = CertificateRevealDialogFragment.newInstance(
+                        studentName = fullName,
+                        kiteId = userId,
+                        courseTitle = cert["courseName"] ?: "Course",
+                        dateEarned = cert["dateEarned"] ?: "Date"
+                    )
+                    revealDialog.show(parentFragmentManager, "CERT_REVEAL_DIALOG")
                 }
-            )
+            }
         }
 
-        dialog.show()
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CertViewHolder {
+            val view = LayoutInflater.from(parent.context).inflate(R.layout.item_profile_certificate, parent, false)
+            return CertViewHolder(view)
+        }
+
+        override fun onBindViewHolder(holder: CertViewHolder, position: Int) {
+            val cert = certs[position]
+            holder.title.text = cert["courseName"] ?: "Unknown Course"
+            holder.date.text = cert["dateEarned"] ?: "Unknown Date"
+        }
+
+        override fun getItemCount() = certs.size
     }
 
     object AppCache {

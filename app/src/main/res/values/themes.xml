@@ -1,14 +1,24 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
     <style name="Base.Theme.Kite" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Customize your light theme here. -->
-        <!-- <item name="colorPrimary">@color/my_light_primary</item> -->
+        <item name="colorPrimary">@color/btn_color</item>
+        <item name="colorOnPrimary">@color/white</item>
+
+        <item name="colorPrimaryContainer">#E0F2F1</item>
+        <item name="colorOnPrimaryContainer">@color/dark_navy</item>
+
+        <item name="colorSecondary">@color/turquoise</item>
+        <item name="colorOnSecondary">@color/dark_touch</item>
     </style>
 
-    <style name="Theme.Kite" parent="Base.Theme.Kite" />
+    <style name="Theme.Kite" parent="Base.Theme.Kite" >
+        <item name="android:fontFamily">@font/league_family</item>
+        <item name="fontFamily">@font/league_family</item>
+    </style>
+
     <style name="Theme.Kite.NoActionBar" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:windowBackground">@android:color/white</item>
     </style>
+
     <style name="Theme.Kite.MainActivity" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:windowBackground">@color/white</item>
     </style>

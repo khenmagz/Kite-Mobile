@@ -9,12 +9,10 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.activityViewModels // 🔥 ADDED THIS
 import com.example.kite.R
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FirebaseFirestore
 
 class ResultFragment : Fragment() {
 
@@ -31,7 +29,8 @@ class ResultFragment : Fragment() {
 
     private lateinit var btnDashboard: MaterialButton
 
-    private val db = FirebaseFirestore.getInstance()
+    // 🔥 FIX: Use the ViewModel instead of a direct db reference
+    private val mainViewModel: MainViewModel by activityViewModels()
 
     companion object {
         fun newInstance(primary: String, secondary: String, primaryPercent: Int, secondaryPercent: Int) =
@@ -64,14 +63,18 @@ class ResultFragment : Fragment() {
 
         btnDashboard = view.findViewById(R.id.btn_dashboard)
 
+        // 1. Instantly grab the fresh results from the Assessment Fragment
         val primary = arguments?.getString("primary") ?: ""
         val secondary = arguments?.getString("secondary") ?: ""
         val primaryPercent = arguments?.getInt("primaryPercent") ?: 0
         val secondaryPercent = arguments?.getInt("secondaryPercent") ?: 0
 
-        tvTitle.text = "Analyzing Data..."
-        tvDescription.text = "Fetching your career match from the database. This may take a moment on slower networks."
+        // 2. INSTANT UI UPDATE: Show the correct title and match percentage immediately
+        tvTitle.text = primary.replaceFirstChar { it.uppercase() }
+        tvMatchPercentage.text = "$primaryPercent% Match"
+        tvDescription.text = "Loading path details..."
 
+        // 3. Fetch the long descriptions (taglines, next steps) using the ViewModel
         loadCategory(primary, true, primaryPercent)
 
         if (secondary.isNotEmpty() && secondaryPercent < 100) {
@@ -85,88 +88,45 @@ class ResultFragment : Fragment() {
             if (!isAdded) return@setOnClickListener
 
             parentFragmentManager.popBackStack(null, androidx.fragment.app.FragmentManager.POP_BACK_STACK_INCLUSIVE)
-            parentFragmentManager.beginTransaction().replace(R.id.fragmentContainer, HomeFragment()).commit()
         }
-
-        listenToUserResults()
 
         return view
     }
 
-
     private fun loadCategory(category: String, isPrimary: Boolean, percent: Int) {
         if (category.isEmpty()) return
 
-        val docRef = db.collection("career_categories").document(category)
+        mainViewModel.getCategoryData(category) { data ->
+            if (!isAdded) return@getCategoryData
 
-        // 1. addSnapshotListener fires INSTANTLY with local cache,
-        // without waiting for the network to finish uploading your quiz!
-        docRef.addSnapshotListener { snapshot, error ->
-            if (error != null || !isAdded) return@addSnapshotListener
-
-            if (snapshot != null && snapshot.exists()) {
-                applyCategoryData(snapshot, isPrimary, percent)
+            if (data != null) {
+                applyCategoryData(data, category, isPrimary, percent)
             } else {
-                // 2. Fallback: Try the capitalized version with a listener too
+                // Fallback: Try the capitalized version
                 val capitalizedCategory = category.replaceFirstChar { it.uppercase() }
-                val capDocRef = db.collection("career_categories").document(capitalizedCategory)
+                mainViewModel.getCategoryData(capitalizedCategory) { capData ->
+                    if (!isAdded) return@getCategoryData
 
-                capDocRef.addSnapshotListener { capSnapshot, capError ->
-                    if (capError != null || !isAdded) return@addSnapshotListener
-
-                    if (capSnapshot != null && capSnapshot.exists()) {
-                        applyCategoryData(capSnapshot, isPrimary, percent)
+                    if (capData != null) {
+                        applyCategoryData(capData, capitalizedCategory, isPrimary, percent)
                     } else if (isPrimary) {
-                        // Still loading or missing from database
-                        tvTitle.text = "Loading Category..."
-                        tvDescription.text = "Fetching details for $category."
+                        tvDescription.text = "Details for $category are currently unavailable."
                     }
                 }
             }
         }
     }
 
-
-    private fun listenToUserResults() {
-        val user = FirebaseAuth.getInstance().currentUser ?: return
-
-        db.collection("users").document(user.uid).addSnapshotListener { snapshot, error ->
-            if (error != null || !isAdded) return@addSnapshotListener
-
-            if (snapshot != null && snapshot.exists()) {
-                // 1. Instantly grab the results from local storage
-                val topCareer = snapshot.getString("topCareer") ?: ""
-                val secondaryCareer = snapshot.getString("secondaryCareer") ?: ""
-
-                // Get the percentages out of the map
-                val resultsMap = snapshot.get("assessmentResults") as? Map<String, Number>
-                val primaryPercent = resultsMap?.get(topCareer.lowercase())?.toInt() ?: 0
-                val secondaryPercent = resultsMap?.get(secondaryCareer.lowercase())?.toInt() ?: 0
-
-                // 2. INSTANTLY update the UI so the screen is never blank!
-                // (Make sure to change these IDs to match your actual TextView IDs in ResultFragment)
-                view?.findViewById<TextView>(R.id.tvTitle)?.text = topCareer.replaceFirstChar { it.uppercase() }
-                view?.findViewById<TextView>(R.id.tvMatchPercentage)?.text = "$primaryPercent%"
-
-                // 3. Now that the UI looks good, silently load the long descriptions in the background
-                if (topCareer.isNotEmpty()) {
-                    loadCategory(topCareer, true, primaryPercent)
-                }
-                if (secondaryCareer.isNotEmpty()) {
-                    loadCategory(secondaryCareer, false, secondaryPercent)
-                }
-            }
-        }
-    }
-
-    private fun applyCategoryData(doc: DocumentSnapshot, isPrimary: Boolean, percent: Int) {
-        val title = doc.getString("title") ?: ""
-        val tagline = doc.getString("tagline") ?: ""
-        val description = doc.getString("description") ?: ""
-        val nextStep = doc.getString("nextStep") ?: ""
+    // 🔥 FIX: Read from Map instead of DocumentSnapshot
+    private fun applyCategoryData(data: Map<String, Any>, categoryName: String, isPrimary: Boolean, percent: Int) {
+        val title = data["title"] as? String ?: categoryName
+        val tagline = data["tagline"] as? String ?: ""
+        val description = data["description"] as? String ?: ""
+        val nextStep = data["nextStep"] as? String ?: ""
 
         if (isPrimary) {
-            tvTitle.text = title
+            // Keep the instant title if the database title is empty for some reason
+            tvTitle.text = title.ifEmpty { tvTitle.text.toString() }
             tvTagline.text = tagline
             tvDescription.text = description
             tvNextStep.text = nextStep
@@ -178,7 +138,8 @@ class ResultFragment : Fragment() {
                 start()
             }
         } else {
-            tvSecondaryInterestTitle.text = "You also show interest in ${title.replaceFirstChar { it.uppercase() }}"
+            val secTitle = title.ifEmpty { "this path" }
+            tvSecondaryInterestTitle.text = "You also show interest in ${secTitle.replaceFirstChar { it.uppercase() }}"
             tvSecondaryInterestDesc.text = "($percent% Match). This path might be a great alternative or a way to specialize your skills."
         }
     }

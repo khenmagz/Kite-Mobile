@@ -1,6 +1,7 @@
 package fragments
 
 import android.os.Bundle
+import android.text.format.DateUtils
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
@@ -11,9 +12,11 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.kite.AppNotification
 import com.example.kite.NotificationAdapter
+import com.example.kite.NotificationListItem
 import com.example.kite.R
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import java.util.UUID
 
 class MailFragment : Fragment() {
 
@@ -22,7 +25,9 @@ class MailFragment : Fragment() {
 
     private val db = FirebaseFirestore.getInstance()
     private val auth = FirebaseAuth.getInstance()
-    private val notificationsList = mutableListOf<AppNotification>()
+
+    // We store the raw notifications here
+    private val rawNotifications = mutableListOf<AppNotification>()
     private lateinit var adapter: NotificationAdapter
 
     override fun onCreateView(
@@ -35,80 +40,145 @@ class MailFragment : Fragment() {
         tvEmptyMail = view.findViewById(R.id.tvEmptyMail)
 
         rvNotifications.layoutManager = LinearLayoutManager(requireContext())
-        adapter = NotificationAdapter(notificationsList)
+
+        adapter = NotificationAdapter(emptyList()) {
+            markAllAsRead()
+        }
         rvNotifications.adapter = adapter
 
-        fetchUnfinishedCourses()
+        fetchNotificationsData()
 
         return view
     }
 
-    private fun fetchUnfinishedCourses() {
+    private fun fetchNotificationsData() {
         val userId = auth.currentUser?.uid ?: return
 
         db.collection("users").document(userId).get()
             .addOnSuccessListener { document ->
-                notificationsList.clear()
+                // 🔥 FIX: Prevent crash if fragment is destroyed before data returns
+                if (!isAdded) return@addOnSuccessListener
 
-                if (document.exists() && document.contains("progress")) {
-                    val progressMap = document.get("progress") as? Map<String, Any> ?: return@addOnSuccessListener
+                rawNotifications.clear()
 
-                    // 1. Check Basic / Big Picture Courses
-                    val basicMap = progressMap["big_pictures"] as? Map<String, Any>
-                    basicMap?.forEach { (courseName, data) ->
-                        checkAndAddNotification(courseName, data as? Map<String, Any>)
+                if (document.exists()) {
+                    val hasTakenAssessment = document.getBoolean("hasTakenAssessment") ?: false
+
+                    // 1. Core Feature: Assessment / Welcome Notification
+                    if (hasTakenAssessment) {
+                        rawNotifications.add(
+                            AppNotification(
+                                id = UUID.randomUUID().toString(),
+                                title = "Assessment Complete!",
+                                message = "Your personalized career path is ready. Explore your recommended courses.",
+                                timestamp = System.currentTimeMillis() - 10000
+                            )
+                        )
+                    } else {
+                        rawNotifications.add(
+                            AppNotification(
+                                id = UUID.randomUUID().toString(),
+                                title = "Welcome to Kite!",
+                                message = "Take your first career assessment to unlock personalized course recommendations.",
+                                timestamp = System.currentTimeMillis()
+                            )
+                        )
                     }
 
-                    // 2. Check Career / Professional Courses
-                    val careerMap = progressMap["careers"] as? Map<String, Any>
-                    careerMap?.forEach { (courseName, data) ->
-                        checkAndAddNotification(courseName, data as? Map<String, Any>)
+                    // 2. Analyze Course Progress
+                    val progressMap = document.get("progress") as? Map<String, Any>
+                    if (progressMap != null) {
+                        val basicMap = progressMap["big_pictures"] as? Map<String, Any>
+                        basicMap?.forEach { (courseName, data) ->
+                            analyzeCourseData(courseName, data as? Map<String, Any>)
+                        }
+
+                        val careerMap = progressMap["careers"] as? Map<String, Any>
+                        careerMap?.forEach { (courseName, data) ->
+                            analyzeCourseData(courseName, data as? Map<String, Any>)
+                        }
                     }
                 }
 
-                // Update UI based on whether they have notifications or not
-                if (notificationsList.isEmpty()) {
-                    tvEmptyMail.visibility = View.VISIBLE
-                    rvNotifications.visibility = View.GONE
-                } else {
-                    tvEmptyMail.visibility = View.GONE
-                    rvNotifications.visibility = View.VISIBLE
-                    adapter.notifyDataSetChanged()
-                }
+                buildAndDisplayList()
             }
             .addOnFailureListener { e ->
-                Log.e("MailFragment", "Error fetching progress for notifications", e)
+                Log.e("MailFragment", "Error fetching notifications", e)
             }
     }
 
-    private fun checkAndAddNotification(courseId: String, courseData: Map<String, Any>?) {
+    private fun analyzeCourseData(courseId: String, courseData: Map<String, Any>?) {
         if (courseData == null) return
 
         val isFinished = courseData["isFinished"] as? Boolean ?: false
         val completedLessons = courseData["completedLessons"] as? List<*> ?: emptyList<Any>()
-
-        // Grab the timestamp (defaults to 0 if it doesn't exist yet)
         val lastUpdated = courseData["lastUpdated"] as? Long ?: 0L
 
-        // 🔥 THE MATH: Calculate if 24 hours have passed
-        val twentyFourHoursInMillis = 24 * 60 * 60 * 1000L
-        val currentTime = System.currentTimeMillis()
-        val timeSinceLastActivity = currentTime - lastUpdated
+        val prettyCourseName = courseId.replace("_", " ").split(" ")
+            .joinToString(" ") { it.replaceFirstChar { char -> char.uppercase() } }
 
-        // Condition: Not finished AND has completed at least 1 lesson AND 24 hours have passed
-        if (!isFinished && completedLessons.isNotEmpty() && timeSinceLastActivity >= twentyFourHoursInMillis) {
-
-            // Format the course ID to look nice (e.g., "mobile_developer" -> "Mobile Developer")
-            val prettyCourseName = courseId.replace("_", " ").split(" ")
-                .joinToString(" ") { it.replaceFirstChar { char -> char.uppercase() } }
-
-            notificationsList.add(
+        if (isFinished) {
+            rawNotifications.add(
                 AppNotification(
-                    title = "Keep your momentum going! 🚀",
-                    message = "It's been a while! You left some unfinished lessons in $prettyCourseName. Jump back in today!",
-                    courseId = courseId
+                    id = UUID.randomUUID().toString(),
+                    title = "Course Completed! 🎉",
+                    message = "Amazing job finishing $prettyCourseName. Keep up the great work!",
+                    timestamp = lastUpdated
                 )
             )
+        } else if (completedLessons.isNotEmpty()) {
+            val twentyFourHoursInMillis = 24 * 60 * 60 * 1000L
+            val currentTime = System.currentTimeMillis()
+
+            if (currentTime - lastUpdated >= twentyFourHoursInMillis) {
+                rawNotifications.add(
+                    AppNotification(
+                        id = UUID.randomUUID().toString(),
+                        title = "Keep your momentum going! 🚀",
+                        message = "You left some unfinished lessons in $prettyCourseName. Jump back in today!",
+                        timestamp = lastUpdated + twentyFourHoursInMillis
+                    )
+                )
+            }
         }
+    }
+
+    private fun buildAndDisplayList() {
+        if (rawNotifications.isEmpty()) {
+            tvEmptyMail.visibility = View.VISIBLE
+            rvNotifications.visibility = View.GONE
+            return
+        }
+
+        tvEmptyMail.visibility = View.GONE
+        rvNotifications.visibility = View.VISIBLE
+
+        rawNotifications.sortByDescending { it.timestamp }
+
+        val displayList = mutableListOf<NotificationListItem>()
+        var todayAdded = false
+        var olderAdded = false
+
+        for (notif in rawNotifications) {
+            if (DateUtils.isToday(notif.timestamp)) {
+                if (!todayAdded) {
+                    displayList.add(NotificationListItem.Header("Today", showMarkAll = true))
+                    todayAdded = true
+                }
+            } else {
+                if (!olderAdded) {
+                    displayList.add(NotificationListItem.Header("Earlier", showMarkAll = !todayAdded))
+                    olderAdded = true
+                }
+            }
+            displayList.add(NotificationListItem.Item(notif))
+        }
+
+        adapter.updateData(displayList)
+    }
+
+    private fun markAllAsRead() {
+        rawNotifications.forEach { it.isRead = true }
+        buildAndDisplayList()
     }
 }

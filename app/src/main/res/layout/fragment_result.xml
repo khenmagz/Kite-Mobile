@@ -92,7 +92,7 @@
                             android:layout_alignParentEnd="true"
                             android:layout_centerVertical="true"
                             android:textColor="#15A693"
-                            android:textSize="18sp"
+                            android:textSize="22sp"
                             android:textStyle="bold" />
                     </RelativeLayout>
 
@@ -151,7 +151,7 @@
                                     android:layout_marginBottom="8dp"
                                     android:text="Recommended Next Step:"
                                     android:textColor="#0B7A6D"
-                                    android:textSize="14sp"
+                                    android:textSize="16sp"
                                     android:textStyle="bold" />
 
                                 <TextView
@@ -160,7 +160,7 @@
                                     android:layout_height="wrap_content"
                                     android:lineSpacingExtra="4dp"
                                     android:textColor="#0B7A6D"
-                                    android:textSize="14sp" />
+                                    android:textSize="16sp" />
                             </LinearLayout>
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -205,7 +205,7 @@
                     android:layout_height="wrap_content"
                     android:text="You also show interest in"
                     android:textColor="#15A693"
-                    android:textSize="18sp"
+                    android:textSize="22sp"
                     android:textStyle="bold" />
 
                 <TextView

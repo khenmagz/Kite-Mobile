@@ -1,4 +1,4 @@
-package com.example.kite // Change to your actual package name
+package com.example.kite
 
 import android.util.Log
 import com.google.ai.client.generativeai.GenerativeModel
@@ -7,27 +7,24 @@ import org.json.JSONArray
 
 object QuizGenerator {
 
-    // ⚠️ Replace with your actual API key for now, but be careful not to upload it to GitHub!
     private const val API_KEY = "AIzaSyClyTZjnQkgxTGINxMEFwdys3OAGEuc39c"
 
-    // We use gemini-1.5-flash because it is lightning fast for text generation
     private val generativeModel = GenerativeModel(
         modelName = "gemini-2.5-flash",
         apiKey = API_KEY
     )
 
-    /**
-     * Pass in the text content of Lessons 1 to 5, and it returns a list of QuizQuestions!
-     */
-    suspend fun generateCheckpointQuiz(lessonContents: List<String>): List<QuizQuestion> {
-        // Combine all the lesson text into one big string for Gemini to read
+
+    suspend fun generateCheckpointQuiz(lessonContents: List<String>, isFinalQuiz: Boolean): List<QuizQuestion> {
         val combinedLessons = lessonContents.joinToString("\n\n--- NEXT LESSON ---\n\n")
 
-        // The Prompt: We explicitly tell it to act like a teacher and output ONLY JSON.
+        val questionCount = if (isFinalQuiz) 10 else 5
+
+        // 🔥 We dynamically inject the required question count into the prompt
         val prompt = """
             You are an expert teacher creating a checkpoint quiz for a student. 
             Read the following lesson materials carefully.
-            Generate exactly 3 multiple-choice questions based ONLY on the provided lesson content.
+            Generate exactly $questionCount multiple-choice questions based ONLY on the provided lesson content.
             
             You MUST return your response as a raw JSON array. Do not include markdown formatting like ```json.
             Each object in the array must have exactly these keys:
@@ -43,17 +40,15 @@ object QuizGenerator {
             val response = generativeModel.generateContent(content { text(prompt) })
             val responseText = response.text?.trim() ?: "[]"
 
-            // Sometimes AI adds markdown tags even when told not to, so we clean it up just in case
             val cleanJson = responseText.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
 
             parseQuizJson(cleanJson)
         } catch (e: Exception) {
             Log.e("QuizGenerator", "Failed to generate quiz from Gemini: ${e.message}")
-            emptyList() // Return empty if something breaks
+            emptyList()
         }
     }
 
-    // This turns the AI's JSON text into our Kotlin Data Classes
     private fun parseQuizJson(jsonString: String): List<QuizQuestion> {
         val quizList = mutableListOf<QuizQuestion>()
         try {

@@ -28,7 +28,7 @@
             android:layout_height="wrap_content"
             android:text="Questions 1 of 20"
             android:textColor="#FFFFFF"
-            android:textSize="18sp"
+            android:textSize="22sp"
             android:gravity="center"
             android:layout_marginTop="16dp" />
 

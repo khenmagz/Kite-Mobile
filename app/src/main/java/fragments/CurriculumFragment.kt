@@ -23,10 +23,12 @@ import com.example.kite.R
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class CurriculumFragment : Fragment() {
 
@@ -42,17 +44,22 @@ class CurriculumFragment : Fragment() {
     private var career: String = ""
     private var courseTitle: String = ""
 
+    private var pendingCertificateData: Map<String, String>? = null
+
     private var curriculumAdapter: CurriculumAdapter? = null
 
     private val courseViewModel: CourseViewModel by activityViewModels()
+    private val mainViewModel: MainViewModel by activityViewModels()
     private var isNavigatingBack = false
 
     private var currentCurriculum: List<CurriculumItem> = emptyList()
-    private val pendingCompletedLessons = mutableSetOf<String>()
-    private var pendingHighestIndex = -1
-    private var pendingIsFinished = false
-    private var pendingLessonType = "basic"
+
+    private val pendingBasicLessons = mutableSetOf<String>()
+    private val pendingProLessons = mutableSetOf<String>()
+    private var pendingBasicHighestIndex = -1
+    private var pendingProHighestIndex = -1
     private var hasPendingUpdates = false
+
     private lateinit var systemBackCallback: OnBackPressedCallback
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,6 +71,10 @@ class CurriculumFragment : Fragment() {
                 ?.replace(" & ", " ")
                 ?.replace(" ", "_")
                 ?: "mobile_developer"
+
+            if (career == "medical_technology") {
+                career = "medical_technologist"
+            }
 
             courseTitle = it.getString(ARG_TITLE) ?: "Course Curriculum"
         }
@@ -93,6 +104,7 @@ class CurriculumFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        Log.d("FirebaseDebug", "Searching for Category: '$category' | Career: '$career'")
 
         systemBackCallback = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -119,71 +131,121 @@ class CurriculumFragment : Fragment() {
             val lessonType = bundle.getString("lesson_type") ?: return@setFragmentResultListener
             val orderIndex = bundle.getInt("order_index", 0)
 
-            // 🔥 FIX: Filter to get ONLY lessons of the same type ("basic" or "professional")
             val lessonsOfSameType = currentCurriculum
                 .filterIsInstance<CurriculumItem.Lesson>()
                 .filter { it.type == lessonType }
 
-            // Find the highest order number in this specific category
             val maxOrderIndex = lessonsOfSameType.maxOfOrNull { it.lessonData.order } ?: 0
 
+            val halfwayIndex = maxOrderIndex / 2
             val isLastLesson = (orderIndex == maxOrderIndex)
+            val isCheckpointLesson = (orderIndex == halfwayIndex)
 
-            // 🔥 FIX: Trigger if it's a multiple of 5 OR the absolutely final lesson
-            if (orderIndex % 5 == 0 || isLastLesson) {
-                triggerAIQuiz(orderIndex, lessonId, lessonType)
+            // Trigger AI Quiz if it is the halfway checkpoint OR the very last lesson
+            if (isCheckpointLesson || isLastLesson) {
+                triggerAIQuiz(orderIndex, lessonId, lessonType, isFinalQuiz = isLastLesson, halfwayIndex = halfwayIndex)
             } else {
-                // Normal lesson? Unlock it safely right away.
                 completeLessonSafely(lessonId, lessonType, orderIndex)
             }
         }
 
-        // 2. Listen for the AI Quiz to finish grading them!
+        // 🔥 UPDATED: Listen for the Quiz ending and pop the beautiful Modal!
         parentFragmentManager.setFragmentResultListener(
             "quiz_result_key",
             viewLifecycleOwner
         ) { _, bundle ->
             val passed = bundle.getBoolean("passed")
+            val lessonId = bundle.getString("lesson_id")
+            val lessonType = bundle.getString("lesson_type")
+            val orderIndex = bundle.getInt("order_index", 0)
 
+            val score = bundle.getInt("score", 0)
+            val totalQuestions = bundle.getInt("total_questions", 0)
+            val timeSpent = bundle.getString("time_spent", "00:00")
+
+            // 🔥 Catch the new data!
+            val isFinalQuiz = bundle.getBoolean("is_final_quiz", false)
+            val categoryStr = bundle.getString("category", "")
+            val careerStr = bundle.getString("career", "")
+
+            // Pass EVERYTHING into the Modal
+            val resultDialog = QuizResultDialogFragment.newInstance(
+                passed, score, totalQuestions, timeSpent, lessonId, lessonType, orderIndex, isFinalQuiz, categoryStr, careerStr
+            )
+            resultDialog.show(parentFragmentManager, "QUIZ_RESULT_MODAL")
+        }
+
+        // 🔥 UPDATED: Listen for when they actually click the button inside the Modal
+        parentFragmentManager.setFragmentResultListener(
+            "quiz_result_action_key",
+            viewLifecycleOwner
+        ) { _, bundle ->
+            val passed = bundle.getBoolean("passed")
             if (passed) {
-                // They passed! Now we finally unlock the lesson and save.
-                val lessonId = bundle.getString("lesson_id")!!
-                val lessonType = bundle.getString("lesson_type")!!
+                val lessonId = bundle.getString("lesson_id") ?: return@setFragmentResultListener
+                val lessonType = bundle.getString("lesson_type") ?: return@setFragmentResultListener
                 val orderIndex = bundle.getInt("order_index")
 
+                // NOW we unlock the next lesson
                 completeLessonSafely(lessonId, lessonType, orderIndex)
-                saveBulkProgress() // Save to Firebase immediately
+
+                // 🔥 NEW LOGIC: Check if this was the final quiz for this section
+                val maxOrderIndex = currentCurriculum
+                    .filterIsInstance<CurriculumItem.Lesson>()
+                    .filter { it.type == lessonType }
+                    .maxOfOrNull { it.lessonData.order } ?: 0
+
+                if (orderIndex == maxOrderIndex) {
+                    // 1. Get the formatted details from ViewModel
+                    val certData = mainViewModel.getCertificateDetails(courseTitle, category, lessonType)
+
+                    // 2. Queue the certificate in memory so saveBulkProgress will catch it later!
+                    pendingCertificateData = certData
+                    hasPendingUpdates = true
+
+                    val userId = auth.currentUser?.uid ?: "UNKNOWN"
+                    val userName = auth.currentUser?.displayName ?: "KITE Student"
+
+                    // 3. BOOM! Trigger the Trophy Reveal instantly with the data
+                    val revealDialog = CertificateRevealDialogFragment.newInstance(
+                        studentName = userName,
+                        kiteId = userId,
+                        courseTitle = certData["courseName"]!!,
+                        dateEarned = certData["dateEarned"]!!
+                    )
+                    revealDialog.show(parentFragmentManager, "CERT_REVEAL_DIALOG")
+                }
             } else {
-                // They failed! We do NOTHING. Their progress vanishes.
-                Log.d("QuizDebug", "Student failed. Progress discarded.")
+                Log.d("QuizDebug", "Student clicked Try Again. Progress discarded.")
             }
-        }
+        } // <--- THIS WAS THE MISSING BRACKET THAT BROKE EVERYTHING!
 
         courseViewModel.startListeningToCurriculum(category, career)
     }
 
-    // Helper function to safely unlock lessons only when allowed
     private fun completeLessonSafely(lessonId: String, lessonType: String, orderIndex: Int) {
         courseViewModel.unlockNextLesson(lessonId, lessonType, category, career)
-        pendingCompletedLessons.add(lessonId)
-        if (orderIndex > pendingHighestIndex) {
-            pendingHighestIndex = orderIndex
+
+        if (lessonType == "basic") {
+            pendingBasicLessons.add(lessonId)
+            if (orderIndex > pendingBasicHighestIndex) pendingBasicHighestIndex = orderIndex
+        } else {
+            pendingProLessons.add(lessonId)
+            if (orderIndex > pendingProHighestIndex) pendingProHighestIndex = orderIndex
         }
-        pendingLessonType = lessonType
-        pendingIsFinished = checkIfCourseIsFinished()
+
         hasPendingUpdates = true
     }
 
-    private fun triggerAIQuiz(currentOrderIndex: Int, lessonId: String, lessonType: String) {
-        // 🔥 FIX: Only read text from the same section so AI doesn't mix Basic and Pro
+    private fun triggerAIQuiz(currentOrderIndex: Int, lessonId: String, lessonType: String, isFinalQuiz: Boolean, halfwayIndex: Int) {
         val lessonsOfSameType = currentCurriculum
             .filterIsInstance<CurriculumItem.Lesson>()
             .filter { it.type == lessonType }
 
-        val startIndex = maxOf(0, currentOrderIndex - 5)
+        val startIndex = if (isFinalQuiz) halfwayIndex + 1 else 1
 
         val lessonsToRead = lessonsOfSameType.filter {
-            it.lessonData.order in (startIndex + 1)..currentOrderIndex
+            it.lessonData.order in startIndex..currentOrderIndex
         }.map { it.lessonData.content }
 
         if (lessonsToRead.isEmpty()) return
@@ -192,11 +254,12 @@ class CurriculumFragment : Fragment() {
         loadingDialog.show(parentFragmentManager, "LOADING_AI_DIALOG")
 
         lifecycleScope.launch(Dispatchers.IO) {
-            val generatedQuiz = QuizGenerator.generateCheckpointQuiz(lessonsToRead)
+            val generatedQuiz = QuizGenerator.generateCheckpointQuiz(lessonsToRead, isFinalQuiz)
             withContext(Dispatchers.Main) {
                 loadingDialog.dismiss()
                 if (generatedQuiz.isNotEmpty()) {
-                    showQuizDialog(generatedQuiz, lessonId, lessonType, currentOrderIndex)
+                    // 🔥 UPDATED: Now passing isFinalQuiz, category, and career!
+                    showQuizDialog(generatedQuiz, lessonId, lessonType, currentOrderIndex, isFinalQuiz)
                 } else {
                     Toast.makeText(requireContext(), "AI failed to generate quiz.", Toast.LENGTH_SHORT).show()
                 }
@@ -204,16 +267,23 @@ class CurriculumFragment : Fragment() {
         }
     }
 
-    private fun showQuizDialog(questions: List<QuizQuestion>, lessonId: String, lessonType: String, orderIndex: Int) {
-        val quizDialog = QuizDialogFragment(questions, lessonId, lessonType, orderIndex)
+    private fun showQuizDialog(questions: List<QuizQuestion>, lessonId: String, lessonType: String, orderIndex: Int, isFinalQuiz: Boolean) {
+        // 🔥 UPDATED constructor call
+        val quizDialog = QuizDialogFragment(questions, lessonId, lessonType, orderIndex, isFinalQuiz, category, career)
         quizDialog.show(parentFragmentManager, "AI_QUIZ_DIALOG")
     }
+
 
     override fun onHiddenChanged(hidden: Boolean) {
         super.onHiddenChanged(hidden)
         if (::systemBackCallback.isInitialized) {
             systemBackCallback.isEnabled = !hidden
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        saveBulkProgress()
     }
 
     override fun onDestroyView() {
@@ -248,40 +318,57 @@ class CurriculumFragment : Fragment() {
             .commit()
     }
 
-    private fun checkIfCourseIsFinished(): Boolean {
-        val allLessons = currentCurriculum.filterIsInstance<CurriculumItem.Lesson>()
-        val totalCount = allLessons.size
+    private fun checkIfCourseIsFinished(lessonType: String): Boolean {
+        val lessonsOfSameType = currentCurriculum
+            .filterIsInstance<CurriculumItem.Lesson>()
+            .filter { it.type == lessonType }
+
+        val totalCount = lessonsOfSameType.size
         if (totalCount == 0) return false
-        val alreadyCompletedIds = allLessons.filter { it.isCompleted }.map { it.lessonData.id }.toSet()
-        val combinedCompletedIds = alreadyCompletedIds + pendingCompletedLessons
+
+        val alreadyCompletedIds = lessonsOfSameType.filter { it.isCompleted }.map { it.lessonData.id }.toSet()
+        val pendingSet = if (lessonType == "basic") pendingBasicLessons else pendingProLessons
+        val combinedCompletedIds = alreadyCompletedIds + pendingSet
+
         return combinedCompletedIds.size >= totalCount
     }
 
     private fun saveBulkProgress() {
-        if (!hasPendingUpdates || pendingCompletedLessons.isEmpty()) return
-        val userId = auth.currentUser?.uid ?: return
-        val userRef = db.collection("users").document(userId)
-        val basePath = if (pendingLessonType == "basic") {
-            "progress.big_pictures.$category"
-        } else {
-            "progress.careers.$career"
+        if (!hasPendingUpdates) return
+
+        val dateFormat = SimpleDateFormat("MMMM dd, yyyy 'at' hh:mm:ss a zzzz", Locale.getDefault())
+        val formattedDate = dateFormat.format(Date())
+
+        val updates = mutableMapOf<String, Any>()
+
+        if (pendingBasicLessons.isNotEmpty()) {
+            val basePath = "progress.big_pictures.$category"
+            updates["$basePath.completedLessons"] = FieldValue.arrayUnion(*pendingBasicLessons.toTypedArray())
+            updates["$basePath.lastAccessedIndex"] = pendingBasicHighestIndex
+            updates["$basePath.lastUpdated"] = formattedDate
+            updates["$basePath.isFinished"] = checkIfCourseIsFinished("basic")
         }
-        val completedLessonsArray = pendingCompletedLessons.toTypedArray()
-        val updates = mapOf(
-            "$basePath.completedLessons" to FieldValue.arrayUnion(*completedLessonsArray),
-            "$basePath.lastAccessedIndex" to pendingHighestIndex,
-            "$basePath.isFinished" to pendingIsFinished,
-            "$basePath.lastUpdated" to System.currentTimeMillis()
-        )
+
+        if (pendingProLessons.isNotEmpty()) {
+            val basePath = "progress.careers.$career"
+            updates["$basePath.completedLessons"] = FieldValue.arrayUnion(*pendingProLessons.toTypedArray())
+            updates["$basePath.lastAccessedIndex"] = pendingProHighestIndex
+            updates["$basePath.lastUpdated"] = formattedDate
+            updates["$basePath.isFinished"] = checkIfCourseIsFinished("professional")
+        }
+
+        pendingCertificateData?.let { cert ->
+            updates["earnedCertificates"] = FieldValue.arrayUnion(cert)
+        }
+
+        if (updates.isEmpty()) return
+
         hasPendingUpdates = false
-        pendingCompletedLessons.clear()
-        userRef.update(updates)
-            .addOnCompleteListener { task ->
-                if (!task.isSuccessful) {
-                    userRef.set(mapOf("progress" to emptyMap<String, Any>()), SetOptions.merge())
-                        .addOnSuccessListener { userRef.update(updates) }
-                }
-            }
+        pendingBasicLessons.clear()
+        pendingProLessons.clear()
+        pendingCertificateData = null
+
+        mainViewModel.saveBulkProgressUpdates(updates)
     }
 
     companion object {

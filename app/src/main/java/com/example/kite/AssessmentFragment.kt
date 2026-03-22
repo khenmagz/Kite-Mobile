@@ -97,16 +97,17 @@ class AssessmentFragment : Fragment() {
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
 
         dialogView.findViewById<Button>(R.id.btnCancelExit).setOnClickListener { dialog.dismiss() }
+
         dialogView.findViewById<Button>(R.id.btnConfirmExit).setOnClickListener {
             dialog.dismiss()
             backPressedCallback.isEnabled = false
-            requireActivity().onBackPressedDispatcher.onBackPressed()
+
+            parentFragmentManager.popBackStack()
         }
 
         dialog.show()
     }
 
-    // 🔥 Pulls instantly from RAM. No network coroutines needed!
     private fun loadQuestions() {
         if (questionList.isNotEmpty()) {
             showQuestion()

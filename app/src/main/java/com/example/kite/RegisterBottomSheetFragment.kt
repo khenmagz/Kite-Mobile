@@ -213,7 +213,7 @@ class RegisterBottomSheetFragment : BottomSheetDialogFragment() {
                 return@setOnClickListener
             }
 
-            if (!isPasswordValid) { // 🔥 Much cleaner check!
+            if (!isPasswordValid) {
                 Toast.makeText(requireContext(), "Password does not meet all criteria", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
@@ -223,7 +223,7 @@ class RegisterBottomSheetFragment : BottomSheetDialogFragment() {
                 return@setOnClickListener
             }
 
-            setLoadingState(true) // 🔥 Prevent spam clicking
+            setLoadingState(true)
 
             auth.createUserWithEmailAndPassword(email, password)
                 .addOnSuccessListener { result ->
@@ -233,14 +233,18 @@ class RegisterBottomSheetFragment : BottomSheetDialogFragment() {
                         "displayName" to "$firstName $lastName",
                         "email" to email,
                         "hasTakenAssessment" to false,
-                        "isProfileCompleted" to false
+                        "isProfileCompleted" to false,
+                        "role" to "user"
                     )
 
-                    if (!isAdded) return@addOnSuccessListener // 🔥 Crash prevention
+                    if (!isAdded) return@addOnSuccessListener
 
                     firestore.collection("users").document(uid).set(userData)
                         .addOnSuccessListener {
                             if (!isAdded) return@addOnSuccessListener
+
+                            // 🔥 THE FIX: Log them out immediately so they don't auto-login
+                            auth.signOut()
 
                             firstNameEt.text.clear()
                             lastNameEt.text.clear()
@@ -254,9 +258,11 @@ class RegisterBottomSheetFragment : BottomSheetDialogFragment() {
                             isTermsChecked = false
                             checkboxIv.setImageResource(R.drawable.check_blank)
 
-                            Toast.makeText(requireContext(), "Registration successful!", Toast.LENGTH_SHORT).show()
-                            onRegisterSuccess?.invoke(uid)
-                            dismiss()
+                            Toast.makeText(requireContext(), "Registration successful! Please log in.", Toast.LENGTH_LONG).show()
+
+                            // 🔥 Removed onRegisterSuccess?.invoke(uid) so it doesn't navigate away
+
+                            dismiss() // Just close the sheet gracefully
                         }
                         .addOnFailureListener {
                             if (isAdded) setLoadingState(false)
@@ -297,28 +303,37 @@ class RegisterBottomSheetFragment : BottomSheetDialogFragment() {
                         firestore.collection("users").document(user.uid).get()
                             .addOnSuccessListener { doc ->
                                 if (!isAdded) return@addOnSuccessListener
+
+                                // If they don't exist in Firestore, create them
                                 if (!doc.exists()) {
                                     val userData = hashMapOf(
                                         "createdAt" to FieldValue.serverTimestamp(),
                                         "displayName" to "${account.givenName ?: ""} ${account.familyName ?: ""}",
                                         "email" to (account.email ?: ""),
                                         "hasTakenAssessment" to false,
-                                        "isProfileCompleted" to false
+                                        "isProfileCompleted" to false,
+                                        "role" to "user"
                                     )
                                     firestore.collection("users").document(user.uid).set(userData)
                                 }
-                                Toast.makeText(requireContext(), "Google registration successful", Toast.LENGTH_SHORT).show()
-                                onRegisterSuccess?.invoke(user.uid)
-                                dismiss()
+
+                                // 🔥 THE FIX: Sign them out of Firebase and Google
+                                auth.signOut()
+                                googleSignInClient.signOut()
+
+                                Toast.makeText(requireContext(), "Account linked! Please log in to continue.", Toast.LENGTH_LONG).show()
+
+                                // 🔥 Removed onRegisterSuccess?.invoke(user.uid)
+
+                                dismiss() // Close the sheet
                             }
                     }.addOnFailureListener {
                         if (isAdded) setLoadingState(false)
                     }
                 } catch (e: ApiException) {
                     setLoadingState(false)
-                    // 🔥 THE MAGIC LOG: This will tell us exactly why Google fails!
                     Log.e("GoogleAuth", "Google sign in failed. Error Code: ${e.statusCode}")
-                    if (e.statusCode != 12501) { // 12501 just means the user cancelled the dialog
+                    if (e.statusCode != 12501) {
                         Toast.makeText(requireContext(), "Google Auth Error: ${e.statusCode}", Toast.LENGTH_SHORT).show()
                     }
                 }

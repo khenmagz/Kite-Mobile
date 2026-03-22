@@ -57,17 +57,25 @@ class CurriculumAdapter(
             .filter { it.type == item.type }
             .maxOfOrNull { it.lessonData.order } ?: 0
 
+        // 🔥 Dynamically calculate halfway and final points!
+        val halfwayIndex = maxOrderForThisSection / 2
         val isLastLesson = (item.lessonData.order == maxOrderForThisSection)
+        val isCheckpointLesson = (item.lessonData.order == halfwayIndex)
 
-        // 🔥 Show badge ONLY on Lesson 5 or the Last Lesson
-        if (item.lessonData.order == 5 || isLastLesson) {
+        // Show badge on Halfway Lesson or Last Lesson
+        if (isCheckpointLesson || isLastLesson) {
             holder.tvCheckpointBadge.visibility = View.VISIBLE
 
-            // Make the final quiz badge look cooler!
             if (isLastLesson) {
-                holder.tvCheckpointBadge.text = "🏆 Final Quiz!"
+                holder.tvCheckpointBadge.text = "🏆 Final Quiz Next!"
+                holder.tvCheckpointBadge.setTextColor(Color.parseColor("#B45309")) // Darker Orange
+                holder.tvCheckpointBadge.backgroundTintList =
+                    android.content.res.ColorStateList.valueOf(Color.parseColor("#FEF3C7")) // Light Orange
             } else {
                 holder.tvCheckpointBadge.text = "🧠 Checkpoint Next!"
+                holder.tvCheckpointBadge.setTextColor(Color.parseColor("#0F766E")) // Teal
+                holder.tvCheckpointBadge.backgroundTintList =
+                    android.content.res.ColorStateList.valueOf(Color.parseColor("#E0F2F1")) // Light Teal
             }
         } else {
             holder.tvCheckpointBadge.visibility = View.GONE
@@ -75,7 +83,6 @@ class CurriculumAdapter(
 
         when {
             item.isCompleted -> {
-                // Changed to a custom vector asset so it stays crisp!
                 holder.ivStatus.setImageResource(R.drawable.ic_check_circle)
                 holder.ivStatus.setColorFilter(Color.parseColor("#14B8A6")) // Teal
                 holder.flNumber.backgroundTintList =
@@ -84,7 +91,6 @@ class CurriculumAdapter(
                 holder.itemView.alpha = 1.0f
             }
             item.isLocked -> {
-                // Changed to a custom vector asset
                 holder.ivStatus.setImageResource(R.drawable.ic_lock)
                 holder.ivStatus.setColorFilter(Color.parseColor("#9CA3AF")) // Gray
                 holder.flNumber.backgroundTintList =
@@ -93,7 +99,6 @@ class CurriculumAdapter(
                 holder.itemView.alpha = 0.5f
             }
             else -> {
-                // Pending/Next Lesson
                 holder.ivStatus.setImageResource(R.drawable.ic_play_circle)
                 holder.ivStatus.setColorFilter(Color.parseColor("#F59E0B")) // Orange/Amber
                 holder.flNumber.backgroundTintList =
@@ -112,7 +117,6 @@ class CurriculumAdapter(
 
     fun getItems(): MutableList<CurriculumItem> = items
 
-    /** Safely replace items using DiffUtil to prevent duplication */
     fun updateItems(newItems: List<CurriculumItem>) {
         val diffResult = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
             override fun getOldListSize() = items.size
@@ -148,7 +152,6 @@ class CurriculumAdapter(
         val tvNumber: TextView = view.findViewById(R.id.tvLessonNumber)
         val tvTitle: TextView = view.findViewById(R.id.tvLessonTitle)
         val ivStatus: ImageView = view.findViewById(R.id.ivStatus)
-        // 🔥 Bound the checkpoint badge here!
         val tvCheckpointBadge: TextView = view.findViewById(R.id.tvCheckpointBadge)
     }
 }

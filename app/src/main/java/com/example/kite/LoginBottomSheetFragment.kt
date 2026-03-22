@@ -1,11 +1,15 @@
 package com.example.kite
 
+import activities.AdminMainActivity
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
-import android.util.Log // 🔥 Added for error logging
+import android.text.Editable
+import android.text.TextWatcher
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -13,8 +17,10 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import com.google.android.gms.auth.api.signin.GoogleSignInClient
@@ -28,6 +34,12 @@ import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
 class LoginBottomSheetFragment : BottomSheetDialogFragment() {
 
@@ -94,6 +106,7 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
         loginBtn = view.findViewById(R.id.btnLogin)
         googleBtn = view.findViewById(R.id.btnGoogleLog)
         val togglePasswordIv = view.findViewById<ImageView>(R.id.ivTogglePassword)
+        val forgotPasswordTv = view.findViewById<TextView>(R.id.tvForgotPassword)
 
         var isPasswordVisible = false
         togglePasswordIv.setOnClickListener {
@@ -109,44 +122,65 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
             passwordEt.setSelection(passwordEt.text.length)
         }
 
-        // 🔹 Email/password login
+        forgotPasswordTv.setOnClickListener {
+            showForgotPasswordDialog()
+        }
+
         loginBtn.setOnClickListener {
             val email = emailEt.text.toString().trim()
             val password = passwordEt.text.toString().trim()
             if (email.isEmpty() || password.isEmpty()) {
-                Toast.makeText(requireContext(), "Please fill all fields", Toast.LENGTH_SHORT).show()
+                Toast.makeText(requireContext(), "Please fill all fields", Toast.LENGTH_SHORT)
+                    .show()
                 return@setOnClickListener
             }
 
-            setLoadingState(true) // 🔥 Prevent spam clicking
+            setLoadingState(true)
 
             auth.signInWithEmailAndPassword(email, password)
                 .addOnSuccessListener { result ->
                     val uid = result.user!!.uid
 
-                    if (!isAdded) return@addOnSuccessListener // 🔥 Crash prevention
+                    if (!isAdded) return@addOnSuccessListener
 
                     emailEt.text.clear()
                     passwordEt.text.clear()
                     isPasswordVisible = false
                     togglePasswordIv.setImageResource(R.drawable.visibility_off)
 
-                    // ✅ Check if profile is completed
                     firestore.collection("users").document(uid).get()
                         .addOnSuccessListener { doc ->
                             if (!isAdded) return@addOnSuccessListener
 
+                            val role = doc.getString("role") ?: "user"
                             val isProfileCompleted = doc.getBoolean("isProfileCompleted") ?: false
 
-                            if (isProfileCompleted) {
-                                Toast.makeText(requireContext(), "Login successful", Toast.LENGTH_SHORT).show()
-                                val intent = Intent(requireContext(), HomeActivity::class.java)
-                                intent.putExtra("uid", uid)
+                            if (role == "admin") {
+                                Toast.makeText(
+                                    requireContext(),
+                                    "Welcome, Super Admin!",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                val intent = Intent(requireContext(), AdminMainActivity::class.java)
+                                intent.flags =
+                                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
                                 startActivity(intent)
                             } else {
-                                val intent = Intent(requireContext(), UserSetupActivity::class.java)
-                                intent.putExtra("uid", uid)
-                                startActivity(intent)
+                                if (isProfileCompleted) {
+                                    Toast.makeText(
+                                        requireContext(),
+                                        "Login successful",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    val intent = Intent(requireContext(), HomeActivity::class.java)
+                                    intent.putExtra("uid", uid)
+                                    startActivity(intent)
+                                } else {
+                                    val intent =
+                                        Intent(requireContext(), UserSetupActivity::class.java)
+                                    intent.putExtra("uid", uid)
+                                    startActivity(intent)
+                                }
                             }
                             dismiss()
                         }
@@ -158,22 +192,256 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
                     if (!isAdded) return@addOnFailureListener
                     setLoadingState(false)
                     when (e) {
-                        is FirebaseAuthInvalidUserException -> Toast.makeText(requireContext(), "No account with this email", Toast.LENGTH_SHORT).show()
-                        is FirebaseAuthInvalidCredentialsException -> Toast.makeText(requireContext(), "Invalid password", Toast.LENGTH_SHORT).show()
-                        else -> Toast.makeText(requireContext(), e.message, Toast.LENGTH_SHORT).show()
+                        is FirebaseAuthInvalidUserException -> Toast.makeText(
+                            requireContext(),
+                            "No account with this email",
+                            Toast.LENGTH_SHORT
+                        ).show()
+
+                        is FirebaseAuthInvalidCredentialsException -> Toast.makeText(
+                            requireContext(),
+                            "Invalid password",
+                            Toast.LENGTH_SHORT
+                        ).show()
+
+                        else -> Toast.makeText(requireContext(), e.message, Toast.LENGTH_SHORT)
+                            .show()
                     }
                 }
         }
 
-        // 🔹 Google Sign-In
         googleBtn.setOnClickListener {
-            setLoadingState(true) // 🔥 Prevent spam clicking
+            setLoadingState(true)
             googleSignInClient.signOut().addOnCompleteListener {
                 googleLauncher.launch(googleSignInClient.signInIntent)
             }
         }
 
         return view
+    }
+
+    private fun showForgotPasswordDialog() {
+        val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_custom_forgot, null)
+        val builder = AlertDialog.Builder(requireContext(), R.style.TransparentBottomSheetDialog)
+        builder.setView(dialogView)
+
+        val dialog = builder.create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        val etEmail = dialogView.findViewById<EditText>(R.id.etDialogEmail)
+        val btnCancel = dialogView.findViewById<Button>(R.id.btnDialogCancel)
+        val btnSend = dialogView.findViewById<Button>(R.id.btnDialogSend)
+
+        btnCancel.setOnClickListener {
+            dialog.dismiss()
+        }
+
+        btnSend.setOnClickListener {
+            val email = etEmail.text.toString().trim()
+            if (email.isNotEmpty()) {
+                sendPasswordResetEmail(email)
+                dialog.dismiss()
+            } else {
+                Toast.makeText(requireContext(), "Email cannot be empty", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        dialog.show()
+    }
+
+    private fun sendPasswordResetEmail(email: String) {
+        Toast.makeText(requireContext(), "Sending OTP to your email...", Toast.LENGTH_SHORT).show()
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val url = URL("https:kite-backend-ten.vercel.app/api/sendOtp")
+                val conn = url.openConnection() as HttpURLConnection
+                conn.requestMethod = "POST"
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.doOutput = true
+
+                val jsonInputString = JSONObject().apply { put("email", email) }.toString()
+                conn.outputStream.use { os ->
+                    val input = jsonInputString.toByteArray(Charsets.UTF_8)
+                    os.write(input, 0, input.size)
+                }
+
+                val responseCode = conn.responseCode
+                withContext(Dispatchers.Main) {
+                    if (responseCode == 200) {
+                        Toast.makeText(requireContext(), "OTP sent! Check your inbox.", Toast.LENGTH_LONG).show()
+                        showOtpDialog(email)
+                    } else {
+                        Toast.makeText(requireContext(), "Failed to send OTP. Code: $responseCode", Toast.LENGTH_LONG).show()
+                    }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(requireContext(), "Error: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun showOtpDialog(email: String) {
+        val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_custom_otp, null)
+        val builder = AlertDialog.Builder(requireContext(), R.style.TransparentBottomSheetDialog)
+        builder.setView(dialogView)
+
+        val dialog = builder.create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.setCancelable(false)
+
+        val etOtp = dialogView.findViewById<EditText>(R.id.etDialogOtp)
+        val etNewPassword = dialogView.findViewById<EditText>(R.id.etDialogNewPassword)
+        val ivTogglePassword = dialogView.findViewById<ImageView>(R.id.ivToggleDialogPassword)
+
+        val etConfirmPassword = dialogView.findViewById<EditText>(R.id.etDialogConfirmPassword)
+        val ivToggleConfirmPassword = dialogView.findViewById<ImageView>(R.id.ivToggleDialogConfirmPassword)
+
+        val tvCritLength = dialogView.findViewById<TextView>(R.id.tvCritLength)
+        val tvCritUpper = dialogView.findViewById<TextView>(R.id.tvCritUpper)
+        val tvCritNumber = dialogView.findViewById<TextView>(R.id.tvCritNumber)
+        val tvCritSpecial = dialogView.findViewById<TextView>(R.id.tvCritSpecial)
+
+        val btnCancel = dialogView.findViewById<Button>(R.id.btnDialogOtpCancel)
+        val btnReset = dialogView.findViewById<Button>(R.id.btnDialogOtpReset)
+
+        // Password Visibility Toggle Logic for New Password
+        var isPasswordVisible = false
+        ivTogglePassword.setOnClickListener {
+            isPasswordVisible = !isPasswordVisible
+            if (isPasswordVisible) {
+                etNewPassword.inputType = android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                ivTogglePassword.setImageResource(R.drawable.visibility)
+            } else {
+                etNewPassword.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                ivTogglePassword.setImageResource(R.drawable.visibility_off)
+            }
+            etNewPassword.setSelection(etNewPassword.text.length)
+        }
+
+        // Confirm Password Visibility Toggle Logic
+        var isConfirmPasswordVisible = false
+        ivToggleConfirmPassword.setOnClickListener {
+            isConfirmPasswordVisible = !isConfirmPasswordVisible
+            if (isConfirmPasswordVisible) {
+                etConfirmPassword.inputType = android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                ivToggleConfirmPassword.setImageResource(R.drawable.visibility)
+            } else {
+                etConfirmPassword.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                ivToggleConfirmPassword.setImageResource(R.drawable.visibility_off)
+            }
+            etConfirmPassword.setSelection(etConfirmPassword.text.length)
+        }
+
+        var isPasswordValid = false
+        val colorValid = android.graphics.Color.parseColor("#4CAF50")
+        val colorInvalid = android.graphics.Color.parseColor("#999999")
+
+        // 🔥 This TextWatcher is ONLY attached to etNewPassword.
+        // The Confirm Password field will NOT trigger these metrics.
+        etNewPassword.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+
+            override fun afterTextChanged(s: Editable?) {
+                val password = s.toString()
+
+                val hasLength = password.length >= 8
+                val hasUpper = password.any { it.isUpperCase() }
+                val hasNumber = password.any { it.isDigit() }
+                val hasSpecial = password.any { !it.isLetterOrDigit() }
+
+                // Change colors dynamically based ONLY on the New Password field
+                tvCritLength.setTextColor(if (hasLength) colorValid else colorInvalid)
+                tvCritUpper.setTextColor(if (hasUpper) colorValid else colorInvalid)
+                tvCritNumber.setTextColor(if (hasNumber) colorValid else colorInvalid)
+                tvCritSpecial.setTextColor(if (hasSpecial) colorValid else colorInvalid)
+
+                // Update the master boolean
+                isPasswordValid = hasLength && hasUpper && hasNumber && hasSpecial
+            }
+        })
+
+        btnCancel.setOnClickListener {
+            dialog.dismiss()
+        }
+
+        btnReset.setOnClickListener {
+            val otp = etOtp.text.toString().trim()
+            val newPass = etNewPassword.text.toString().trim()
+            val confirmPass = etConfirmPassword.text.toString().trim()
+
+            if (otp.length != 6) {
+                Toast.makeText(requireContext(), "OTP must be 6 digits", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+
+            // Checks if the New Password met the criteria
+            if (!isPasswordValid) {
+                Toast.makeText(requireContext(), "Please ensure your New Password meets all criteria.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+
+            // 🔥 Checks if the Confirm Password perfectly matches the New Password
+            if (newPass != confirmPass) {
+                Toast.makeText(requireContext(), "Passwords do not match! Please verify.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+
+            // Send to Vercel!
+            verifyOtpAndResetPassword(email, otp, newPass)
+            dialog.dismiss()
+        }
+
+        dialog.show()
+    }
+
+    private fun verifyOtpAndResetPassword(email: String, otp: String, newPassword: String) {
+        Toast.makeText(requireContext(), "Verifying and updating password...", Toast.LENGTH_SHORT).show()
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val url = URL("https:kite-backend-ten.vercel.app/api/verifyAndReset")
+                val conn = url.openConnection() as HttpURLConnection
+                conn.requestMethod = "POST"
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.doOutput = true
+
+                val jsonInputString = JSONObject().apply {
+                    put("email", email)
+                    put("otp", otp)
+                    put("newPassword", newPassword)
+                }.toString()
+
+                conn.outputStream.use { os ->
+                    val input = jsonInputString.toByteArray(Charsets.UTF_8)
+                    os.write(input, 0, input.size)
+                }
+
+                val responseCode = conn.responseCode
+
+                val responseMessage = if (responseCode == 200) {
+                    conn.inputStream.bufferedReader().use { it.readText() }
+                } else {
+                    conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "Unknown error"
+                }
+
+                withContext(Dispatchers.Main) {
+                    if (responseCode == 200) {
+                        Toast.makeText(requireContext(), "Password successfully reset! You can now login.", Toast.LENGTH_LONG).show()
+                    } else {
+                        Log.e("VercelError", "Code: $responseCode, Msg: $responseMessage")
+                        Toast.makeText(requireContext(), "Failed: $responseMessage", Toast.LENGTH_LONG).show()
+                    }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(requireContext(), "Network Error: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     private val googleLauncher =
@@ -185,9 +453,8 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
                     handleGoogleLogin(account)
                 } catch (e: ApiException) {
                     setLoadingState(false)
-                    // 🔥 THE MAGIC LOG: This will tell us exactly why Google fails!
                     Log.e("GoogleAuth", "Google sign in failed. Error Code: ${e.statusCode}")
-                    if (e.statusCode != 12501) { // 12501 just means the user cancelled the dialog
+                    if (e.statusCode != 12501) {
                         Toast.makeText(requireContext(), "Google Auth Error: ${e.statusCode}", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -203,7 +470,7 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
             .addOnSuccessListener { result ->
                 val user = result.user!!
 
-                if (!isAdded) return@addOnSuccessListener // 🔥 Crash prevention
+                if (!isAdded) return@addOnSuccessListener
 
                 firestore.collection("users").document(user.uid).get()
                     .addOnSuccessListener { doc ->
@@ -215,7 +482,8 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
                                 "displayName" to "${account.givenName ?: ""} ${account.familyName ?: ""}",
                                 "email" to (account.email ?: ""),
                                 "hasTakenAssessment" to false,
-                                "isProfileCompleted" to false
+                                "isProfileCompleted" to false,
+                                "role" to "user"
                             )
                             firestore.collection("users").document(user.uid).set(userData)
                         }
@@ -243,7 +511,6 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
             }
     }
 
-    // 🔥 Helper to disable buttons while loading
     private fun setLoadingState(isLoading: Boolean) {
         loginBtn.isEnabled = !isLoading
         googleBtn.isEnabled = !isLoading

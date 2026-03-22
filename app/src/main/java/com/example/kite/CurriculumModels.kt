@@ -5,7 +5,8 @@ data class LessonData(
     var title: String = "",
     var content: String = "",
     var examples: ArrayList<String> = arrayListOf(),
-    var order: Int = 0
+    var order: Int = 0,
+    var isActive: Boolean = true
 )
 
 sealed class CurriculumItem {

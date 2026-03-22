@@ -19,18 +19,21 @@ class QuizDialogFragment(
     private val questions: List<QuizQuestion>,
     private val lessonId: String,
     private val lessonType: String,
-    private val orderIndex: Int
+    private val orderIndex: Int,
+    private val isFinalQuiz: Boolean, // 🔥 NEW
+    private val category: String,     // 🔥 NEW
+    private val career: String        // 🔥 NEW
 ) : DialogFragment() {
 
     private var currentQuestionIndex = 0
     private var score = 0
+    private var startTimeMillis: Long = 0
 
     private lateinit var tvQuizTitle: TextView
     private lateinit var tvQuestionText: TextView
     private lateinit var rgOptions: RadioGroup
     private lateinit var btnSubmitNext: Button
 
-    // 🔥 1. Declare the RadioButtons here!
     private lateinit var rbOption0: RadioButton
     private lateinit var rbOption1: RadioButton
     private lateinit var rbOption2: RadioButton
@@ -42,13 +45,13 @@ class QuizDialogFragment(
         val view = inflater.inflate(R.layout.fragment_quiz_dialog, container, false)
 
         isCancelable = false
+        startTimeMillis = System.currentTimeMillis()
 
         tvQuizTitle = view.findViewById(R.id.tvQuizTitle)
         tvQuestionText = view.findViewById(R.id.tvQuestionText)
         rgOptions = view.findViewById(R.id.rgOptions)
         btnSubmitNext = view.findViewById(R.id.btnSubmitNext)
 
-        // 🔥 2. Bind the RadioButtons directly to the local view BEFORE calling loadQuestion!
         rbOption0 = view.findViewById(R.id.rbOption0)
         rbOption1 = view.findViewById(R.id.rbOption1)
         rbOption2 = view.findViewById(R.id.rbOption2)
@@ -71,15 +74,17 @@ class QuizDialogFragment(
 
     private fun loadQuestion() {
         val q = questions[currentQuestionIndex]
-        tvQuizTitle.text = "Checkpoint Quiz (${currentQuestionIndex + 1}/${questions.size})"
+
+        val quizType = if (isFinalQuiz) "Final Quiz" else "Checkpoint Quiz"
+        tvQuizTitle.text = "$quizType (${currentQuestionIndex + 1}/${questions.size})"
+
         tvQuestionText.text = q.question
 
         rgOptions.clearCheck()
         for (i in 0 until rgOptions.childCount) {
-            (rgOptions.getChildAt(i) as RadioButton).setTextColor(Color.parseColor("#4B5563")) // Reset to gray
+            (rgOptions.getChildAt(i) as RadioButton).setTextColor(Color.parseColor("#4B5563"))
         }
 
-        // 🔥 3. Use the direct variables instead of the nullable "view?.findViewById"
         rbOption0.text = q.options.getOrNull(0) ?: ""
         rbOption1.text = q.options.getOrNull(1) ?: ""
         rbOption2.text = q.options.getOrNull(2) ?: ""
@@ -95,14 +100,13 @@ class QuizDialogFragment(
             return
         }
 
-        // 🔥 4. Used requireView() here to be 100% safe when checking the index
         val selectedIndex = rgOptions.indexOfChild(requireView().findViewById(selectedId))
         val q = questions[currentQuestionIndex]
 
         if (btnSubmitNext.text == "Submit Answer") {
             if (selectedIndex == q.correctIndex) {
                 score++
-                (rgOptions.getChildAt(selectedIndex) as RadioButton).setTextColor(Color.parseColor("#0F766E")) // Teal for correct
+                (rgOptions.getChildAt(selectedIndex) as RadioButton).setTextColor(Color.parseColor("#0F766E"))
                 Toast.makeText(requireContext(), "Correct! 🎉", Toast.LENGTH_SHORT).show()
             } else {
                 (rgOptions.getChildAt(selectedIndex) as RadioButton).setTextColor(Color.RED)
@@ -126,23 +130,28 @@ class QuizDialogFragment(
     }
 
     private fun finishQuizLogic() {
-        // Strict Pass/Fail Math! (Needs at least 2 out of 3)
-        if (score >= 2) {
-            Toast.makeText(requireContext(), "Quiz Passed! Score: $score/${questions.size}", Toast.LENGTH_LONG).show()
+        val passingScore = if (questions.size >= 10) 8 else 4
+        val passed = score >= passingScore
 
-            parentFragmentManager.setFragmentResult("quiz_result_key", bundleOf(
-                "passed" to true,
-                "lesson_id" to lessonId,
-                "lesson_type" to lessonType,
-                "order_index" to orderIndex
-            ))
-        } else {
-            Toast.makeText(requireContext(), "Quiz Failed. Score: $score/${questions.size}. Review the lesson and try again!", Toast.LENGTH_LONG).show()
+        val elapsedMillis = System.currentTimeMillis() - startTimeMillis
+        val seconds = (elapsedMillis / 1000) % 60
+        val minutes = (elapsedMillis / (1000 * 60)) % 60
+        val hours = (elapsedMillis / (1000 * 60 * 60)) % 24
+        val timeSpentFormatted = String.format("%02d:%02d:%02d", hours, minutes, seconds)
 
-            parentFragmentManager.setFragmentResult("quiz_result_key", bundleOf(
-                "passed" to false
-            ))
-        }
+        // 🔥 Added the new variables to the bundle
+        parentFragmentManager.setFragmentResult("quiz_result_key", bundleOf(
+            "passed" to passed,
+            "lesson_id" to lessonId,
+            "lesson_type" to lessonType,
+            "order_index" to orderIndex,
+            "score" to score,
+            "total_questions" to questions.size,
+            "time_spent" to timeSpentFormatted,
+            "is_final_quiz" to isFinalQuiz,
+            "category" to category,
+            "career" to career
+        ))
         dismiss()
     }
 }

@@ -51,8 +51,44 @@ class FristSetupFragment : Fragment() {
         nicknameEt = view.findViewById(R.id.editTextName)
         submitBtn = view.findViewById(R.id.btnSubmit)
 
-        // Initialize Spinner
-        val educationList = listOf("High School", "Vocational / TESDA", "College", "Graduate Studies")
+        val tvOriginalName = view.findViewById<android.widget.TextView>(R.id.tvOriginalName)
+
+        val currentUser = auth.currentUser
+        val uid = currentUser?.uid
+
+        // 🔹 FETCH NAME FROM FIRESTORE INSTEAD OF JUST AUTH
+        if (uid != null) {
+            // Temporarily show loading
+            tvOriginalName.text = "Registered as: Loading..."
+
+            firestore.collection("users").document(uid).get()
+                .addOnSuccessListener { document ->
+                    if (document != null && document.exists()) {
+                        // Grab the displayName from your Firestore database
+                        val firestoreName = document.getString("displayName") ?: currentUser.displayName ?: "Unknown User"
+
+                        tvOriginalName.text = "Registered as: $firestoreName"
+
+                        // Pre-fill the edit text with their Firestore name
+                        if (firestoreName != "Unknown User") {
+                            nicknameEt.setText(firestoreName)
+                        }
+                    } else {
+                        // Fallback just in case the document doesn't exist yet
+                        val authName = currentUser.displayName ?: "Unknown User"
+                        tvOriginalName.text = "Registered as: $authName"
+                        if (authName != "Unknown User") {
+                            nicknameEt.setText(authName)
+                        }
+                    }
+                }
+                .addOnFailureListener {
+                    tvOriginalName.text = "Registered as: Error loading name"
+                }
+        }
+
+        // 🔹 UPDATED SPINNER CHOICES
+        val educationList = listOf("Highschool", "College", "Gap year", "Undergrad")
         val adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_item, educationList)
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         spinnerEducation.adapter = adapter
@@ -60,6 +96,7 @@ class FristSetupFragment : Fragment() {
         // Set Spinner background to white
         spinnerEducation.setBackgroundColor(resources.getColor(android.R.color.white, null))
 
+        // Start animations
         playEntranceAnimation()
 
         // 🔹 Submit button click listener
@@ -72,7 +109,6 @@ class FristSetupFragment : Fragment() {
                 return@setOnClickListener
             }
 
-            val uid = auth.currentUser?.uid
             if (uid == null) {
                 Toast.makeText(requireContext(), "User not logged in", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
@@ -80,44 +116,36 @@ class FristSetupFragment : Fragment() {
 
             val userData = hashMapOf(
                 "displayName" to nickname,
-                "education" to education,
+                "educationLevel" to education,
                 "isProfileCompleted" to true
             )
 
             firestore.collection("users").document(uid)
-                .update(userData as Map<String, Any>) // Update existing document
+                .set(userData, com.google.firebase.firestore.SetOptions.merge())
                 .addOnSuccessListener {
                     Toast.makeText(requireContext(), "Setup completed!", Toast.LENGTH_SHORT).show()
-                    // Go to HomeActivity
                     val intent = android.content.Intent(requireContext(), HomeActivity::class.java)
                     intent.flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK
                     startActivity(intent)
                 }
                 .addOnFailureListener { e ->
-                    // If update fails (maybe document doesn't exist), create it
-                    firestore.collection("users").document(uid)
-                        .set(userData)
-                        .addOnSuccessListener {
-                            Toast.makeText(requireContext(), "Setup completed!", Toast.LENGTH_SHORT).show()
-                            // Go to HomeActivity
-                            val intent = android.content.Intent(requireContext(), HomeActivity::class.java)
-                            intent.flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK
-                            startActivity(intent)
-                        }
-                        .addOnFailureListener { ex ->
-                            Toast.makeText(requireContext(), "Error: ${ex.message}", Toast.LENGTH_SHORT).show()
-                        }
+                    Toast.makeText(requireContext(), "Error: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
         }
     }
 
     private fun playEntranceAnimation() {
+        // 🔹 Manually set the starting position: Invisible and pushed way down off-screen
+        floatingCard.translationY = 1000f
+        floatingCard.alpha = 0f
 
-        // 1️⃣ Card slides up
+        // 1️⃣ Card smoothly glides up and fades in
         floatingCard.animate()
             .translationY(0f)
-            .setDuration(600)
-            .setInterpolator(DecelerateInterpolator())
+            .alpha(1f)
+            .setDuration(800) // Slower, smoother duration
+            .setStartDelay(200) // Wait 0.2 seconds for the fragment to fully appear first
+            .setInterpolator(DecelerateInterpolator(1.5f)) // Makes it slow down elegantly at the end
             .withEndAction {
 
                 // 2️⃣ Kite flies up + straightens
@@ -174,6 +202,6 @@ class FristSetupFragment : Fragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
-        kiteFloatAnimator?.cancel() // Stop floating when fragment is destroyed
+        kiteFloatAnimator?.cancel()
     }
 }

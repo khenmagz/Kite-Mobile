@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:paddingHorizontal="16dp"
+    android:paddingVertical="8dp">
+
+    <TextView
+        android:id="@+id/tvCategoryName"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Engineering"
+        android:textColor="#64748B"
+        android:textSize="13sp"
+        android:textAllCaps="true"
+        android:textStyle="bold"
+        android:layout_marginBottom="4dp"
+        android:gravity="center" />
+
+    <TextView
+        android:id="@+id/tvScore"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="59"
+        android:textColor="#64748B"
+        android:textSize="20sp"
+        android:textStyle="bold"
+        android:gravity="center" />
+
+</LinearLayout>

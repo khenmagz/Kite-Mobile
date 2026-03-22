@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.RadioGroup
 import android.widget.TextView
 import androidx.fragment.app.Fragment
@@ -21,22 +22,37 @@ import com.bumptech.glide.Glide
 import com.example.kite.CareerAdapter
 import com.example.kite.R
 import com.google.android.material.imageview.ShapeableImageView
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source // 🔥 Added this import!
 import kotlin.math.abs
 
 class CoursesFragment : Fragment() {
 
     private lateinit var recyclerView: RecyclerView
+    private lateinit var rvSuggestedCourses: RecyclerView
+
     private var allCareersList = mutableListOf<Career>()
     private var displayedCareerList = mutableListOf<Career>()
-    private lateinit var adapter: CareerAdapter
-    private lateinit var coursesIvProfilePic: ShapeableImageView
+    private var suggestedCareerList = mutableListOf<Career>()
 
+    private lateinit var adapter: CareerAdapter
+    private lateinit var suggestedAdapter: CareerAdapter
+
+    private lateinit var coursesIvProfilePic: ShapeableImageView
     private lateinit var avatarContainer: FrameLayout
     private lateinit var avatarLetterTv: TextView
     private lateinit var tvGreetingCourses: TextView
     private lateinit var etSearchCourses: EditText
     private lateinit var ivFilterCourses: ImageView
+
+    private lateinit var shimmerCoursesLayout: com.facebook.shimmer.ShimmerFrameLayout
+    private lateinit var coursesContentContainer: LinearLayout
+
+    private lateinit var tvSuggestedHeader: TextView
+    private lateinit var tvOthersHeader: TextView
+
     private var currentCategoryFilter: String = "All"
+    private var userTopCareer: String = ""
 
     private val mainViewModel: MainViewModel by activityViewModels()
 
@@ -54,24 +70,50 @@ class CoursesFragment : Fragment() {
         tvGreetingCourses = view.findViewById(R.id.tvGreetingCourses)
         etSearchCourses = view.findViewById(R.id.etSearchCourses)
         ivFilterCourses = view.findViewById(R.id.ivFilterCourses)
-        recyclerView = view.findViewById(R.id.rvCourses)
         coursesIvProfilePic = view.findViewById(R.id.coursesIvProfilePic)
 
+        shimmerCoursesLayout = view.findViewById(R.id.shimmerCoursesLayout)
+        coursesContentContainer = view.findViewById(R.id.coursesContentContainer)
+
+        shimmerCoursesLayout.startShimmer()
+
+        tvSuggestedHeader = view.findViewById(R.id.tvSuggestedHeader)
+        tvOthersHeader = view.findViewById(R.id.tvOthersHeader)
+
+        recyclerView = view.findViewById(R.id.rvCourses)
         recyclerView.layoutManager = LinearLayoutManager(requireContext())
         recyclerView.setHasFixedSize(true)
+        recyclerView.isNestedScrollingEnabled = false
 
-        adapter = CareerAdapter(displayedCareerList) { selectedCareer ->
-            // 🔥 Passing the imageUrl to the Bottom Sheet!
+        rvSuggestedCourses = view.findViewById(R.id.rvSuggestedCourses)
+        rvSuggestedCourses.layoutManager = LinearLayoutManager(requireContext())
+        rvSuggestedCourses.setHasFixedSize(true)
+        rvSuggestedCourses.isNestedScrollingEnabled = false
+
+        val onCareerClick: (Career) -> Unit = { selectedCareer ->
+            val dynamicDuration = if (selectedCareer.totalLessons > 0) {
+                "${selectedCareer.totalLessons} lessons"
+            } else {
+                selectedCareer.duration ?: "Unknown"
+            }
+
             val bottomSheet = CourseBottomSheetFragment.newInstance(
+                courseId = selectedCareer.id ?: "",
                 title = selectedCareer.title ?: "Unknown",
                 category = selectedCareer.category ?: "Unknown",
                 description = selectedCareer.description ?: "No description available.",
-                duration = selectedCareer.duration ?: "Unknown",
-                imageUrl = selectedCareer.imageUrl ?: "" // Added this line
+                duration = dynamicDuration,
+                imageUrl = selectedCareer.imageUrl ?: "",
+                type = selectedCareer.type ?: "Standard"
             )
             bottomSheet.show(childFragmentManager, "CourseBottomSheet")
         }
+
+        adapter = CareerAdapter(displayedCareerList, onCareerClick)
         recyclerView.adapter = adapter
+
+        suggestedAdapter = CareerAdapter(suggestedCareerList, onCareerClick)
+        rvSuggestedCourses.adapter = suggestedAdapter
 
         setupSearchAndFilter()
 
@@ -85,12 +127,14 @@ class CoursesFragment : Fragment() {
             val firstName = displayName.split(" ").firstOrNull() ?: "User"
             val photoUrl = data["photoUrl"] as? String
 
+            userTopCareer = data["topCareer"] as? String ?: ""
+
             tvGreetingCourses.text = "Hello, $firstName"
 
             if (!photoUrl.isNullOrEmpty()) {
                 coursesIvProfilePic.visibility = View.VISIBLE
                 avatarLetterTv.visibility = View.GONE
-                Glide.with(this).load(photoUrl).into(coursesIvProfilePic)
+                if(isAdded) Glide.with(requireContext()).load(photoUrl).into(coursesIvProfilePic)
             } else {
                 coursesIvProfilePic.visibility = View.GONE
                 avatarLetterTv.visibility = View.VISIBLE
@@ -98,28 +142,66 @@ class CoursesFragment : Fragment() {
                 avatarLetterTv.text = firstName.firstOrNull()?.uppercase() ?: "U"
                 avatarContainer.backgroundTintList = ColorStateList.valueOf(Color.parseColor(colorHex))
             }
-            val colorHex = AppCache.getAvatarColorHex(firstName)
-            avatarLetterTv.text = firstName.firstOrNull()?.uppercase() ?: "U"
-            avatarContainer.backgroundTintList =
-                android.content.res.ColorStateList.valueOf(Color.parseColor(colorHex))
+
+            if (allCareersList.isNotEmpty()) {
+                applyFilters()
+            }
         }
 
+        // 🔥 THE FIX: Prefer CACHE to prevent Firebase hang on back navigation!
         mainViewModel.coursesLiveData.observe(viewLifecycleOwner) { courses ->
-            allCareersList.clear()
-            allCareersList.addAll(courses)
-            applyFilters()
+            val db = FirebaseFirestore.getInstance()
+
+            // If we already loaded it successfully, don't ping Firebase again!
+            if (allCareersList.isNotEmpty() && allCareersList.size == courses.size) {
+                applyFilters()
+                stopShimmerAndShowContent()
+                return@observe
+            }
+
+            // Force Firebase to use Cache first if the network is busy saving progress
+            db.collection("career_categories").get(Source.DEFAULT).addOnSuccessListener { categoryDocs ->
+                val categoryLessonCounts = mutableMapOf<String, Int>()
+
+                for (doc in categoryDocs) {
+                    val safeKey = doc.id.lowercase().replace(" ", "_")
+                    categoryLessonCounts[safeKey] = doc.getLong("lessonCount")?.toInt() ?: 0
+                }
+
+                allCareersList.clear()
+
+                for (career in courses) {
+                    val categoryKey = career.category?.lowercase()?.replace(" ", "_") ?: ""
+                    val basicLessons = categoryLessonCounts[categoryKey] ?: 0
+                    val proLessons = career.duration?.filter { it.isDigit() }?.toIntOrNull() ?: 0
+
+                    career.totalLessons = basicLessons + proLessons
+                    allCareersList.add(career)
+                }
+
+                applyFilters()
+                stopShimmerAndShowContent()
+
+            }.addOnFailureListener {
+                allCareersList.clear()
+                allCareersList.addAll(courses)
+                applyFilters()
+                stopShimmerAndShowContent()
+            }
         }
 
         mainViewModel.loadCoursesIfNeeded()
     }
 
-    override fun onResume() {
-        super.onResume()
-        mainViewModel.reloadCourses()
+    private fun stopShimmerAndShowContent() {
+        if (shimmerCoursesLayout.visibility == View.VISIBLE) {
+            shimmerCoursesLayout.stopShimmer()
+            shimmerCoursesLayout.visibility = View.GONE
+            coursesContentContainer.visibility = View.VISIBLE
+        }
     }
 
     private fun setupSearchAndFilter() {
-
         etSearchCourses.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -168,6 +250,7 @@ class CoursesFragment : Fragment() {
     private fun applyFilters() {
         val searchQuery = etSearchCourses.text.toString().lowercase().trim()
         displayedCareerList.clear()
+        suggestedCareerList.clear()
 
         for (career in allCareersList) {
             val matchesSearch =
@@ -180,11 +263,31 @@ class CoursesFragment : Fragment() {
                         career.category?.equals(currentCategoryFilter, ignoreCase = true) == true
 
             if (matchesSearch && matchesCategory) {
-                displayedCareerList.add(career)
+
+                val isSuggested = userTopCareer.isNotEmpty() &&
+                        (career.category?.equals(userTopCareer, ignoreCase = true) == true ||
+                                career.title?.equals(userTopCareer, ignoreCase = true) == true)
+
+                if (isSuggested) {
+                    suggestedCareerList.add(career)
+                } else {
+                    displayedCareerList.add(career)
+                }
             }
         }
 
+        if (suggestedCareerList.isNotEmpty()) {
+            tvSuggestedHeader.visibility = View.VISIBLE
+            rvSuggestedCourses.visibility = View.VISIBLE
+            tvOthersHeader.visibility = View.VISIBLE
+        } else {
+            tvSuggestedHeader.visibility = View.GONE
+            rvSuggestedCourses.visibility = View.GONE
+            tvOthersHeader.visibility = View.GONE
+        }
+
         adapter.notifyDataSetChanged()
+        suggestedAdapter.notifyDataSetChanged()
     }
 
     fun loadCourses(onComplete: (() -> Unit)? = null) {

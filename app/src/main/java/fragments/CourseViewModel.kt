@@ -27,7 +27,9 @@ class CourseViewModel : ViewModel() {
     private val rawBasicLessonsCache = mutableMapOf<String, List<LessonData>>()
     private val rawProLessonsCache = mutableMapOf<String, List<LessonData>>()
 
-    // 🔥 THE NEW RAM CACHE FOR QUESTIONS
+    private val localBasicCompletedCache = mutableMapOf<String, MutableSet<String>>()
+    private val localProCompletedCache = mutableMapOf<String, MutableSet<String>>()
+
     private var preloadedQuestions: QuerySnapshot? = null
 
     private val db = FirebaseFirestore.getInstance()
@@ -58,58 +60,46 @@ class CourseViewModel : ViewModel() {
         _progressLiveData.value = 0
     }
 
-    // 🔥 SILENT BACKGROUND PRELOADER
     private fun preloadAssessmentQuestions() {
         if (preloadedQuestions != null) return
-
         db.collection("assessment_questions").get()
-            .addOnSuccessListener { snapshot ->
-                preloadedQuestions = snapshot
-                Log.e("NavDebug", "✅ Assessment Questions preloaded into RAM!")
-            }
-            .addOnFailureListener {
-                Log.e("NavDebug", "❌ Failed to preload questions.")
-            }
+            .addOnSuccessListener { snapshot -> preloadedQuestions = snapshot }
+            .addOnFailureListener { Log.e("NavDebug", "❌ Failed to preload questions.") }
     }
 
-    // 🔥 INSTANT FETCHER FOR THE FRAGMENT
     fun getAssessmentQuestionsInstantly(onResult: (QuerySnapshot?) -> Unit) {
         if (preloadedQuestions != null) {
-            Log.e("NavDebug", "⚡ Serving questions instantly from RAM!")
             onResult(preloadedQuestions)
         } else {
-            Log.e("NavDebug", "RAM empty, fetching from Firebase...")
             db.collection("assessment_questions").get()
                 .addOnSuccessListener { snapshot ->
                     preloadedQuestions = snapshot
                     onResult(snapshot)
                 }
-                .addOnFailureListener {
-                    onResult(null)
-                }
+                .addOnFailureListener { onResult(null) }
         }
     }
 
-    fun turboPreloadAllCourses(ignoredCourses: List<Career>? = null) {
+    fun turboPreloadAllCourses(ignoredCourses: List<Any>? = null) {
         if (hasTurboPreloaded) return
         hasTurboPreloaded = true
 
-        // 🔥 Trigger the question preload at the exact same time as courses!
         preloadAssessmentQuestions()
 
         viewModelScope.launch(Dispatchers.IO) {
-            Log.e("FirebasePath", "VM: Turbo preloading started securely from database root...")
-
             db.collection("career_categories").get().addOnSuccessListener { catSnap ->
                 catSnap.documents.forEach { catDoc ->
                     val catId = catDoc.id
 
                     if (rawBasicLessonsCache[catId] == null) {
+                        // 🔥 FIX 1: Removed orderBy and filter to make it bulletproof
                         db.collection("career_categories").document(catId)
-                            .collection("lessons").orderBy("order")
+                            .collection("lessons")
                             .get().addOnSuccessListener { snap ->
-                                rawBasicLessonsCache[catId] = snap.documents.mapNotNull { it.toObject(LessonData::class.java)?.copy(id = it.id) }
-                                Log.e("FirebasePath", "✅ Preloaded Basic: $catId")
+                                rawBasicLessonsCache[catId] = snap.documents.mapNotNull {
+                                    it.toObject(LessonData::class.java)?.copy(id = it.id)
+                                }.sortedBy { it.order } // Sort safely in RAM instead!
+
                                 if (currentCategory == catId) tryBuildUI()
                             }
                     }
@@ -120,12 +110,14 @@ class CourseViewModel : ViewModel() {
                             val proKey = "${catId}_$carId"
 
                             if (rawProLessonsCache[proKey] == null) {
+                                // 🔥 FIX 2: Removed orderBy and filter for Pro lessons too!
                                 db.collection("career_categories").document(catId)
                                     .collection("careers").document(carId).collection("lessons")
-                                    .orderBy("order")
                                     .get().addOnSuccessListener { snap ->
-                                        rawProLessonsCache[proKey] = snap.documents.mapNotNull { it.toObject(LessonData::class.java)?.copy(id = it.id) }
-                                        Log.e("FirebasePath", "✅ Preloaded Pro: $carId")
+                                        rawProLessonsCache[proKey] = snap.documents.mapNotNull {
+                                            it.toObject(LessonData::class.java)?.copy(id = it.id)
+                                        }.sortedBy { it.order } // Safe sorting!
+
                                         if (currentCareer == carId) tryBuildUI()
                                     }
                             }
@@ -137,8 +129,7 @@ class CourseViewModel : ViewModel() {
     }
 
     fun startListeningToCurriculum(category: String, career: String) {
-        val userId = auth.currentUser?.uid
-        if (userId == null) return
+        val userId = auth.currentUser?.uid ?: return
 
         currentCategory = category
         currentCareer = career
@@ -162,31 +153,36 @@ class CourseViewModel : ViewModel() {
         val category = currentCategory
         val career = currentCareer
 
-        if (rawBasicLessonsCache[category] == null) {
-            basicListener?.remove()
-            basicListener = db.collection("career_categories").document(category)
-                .collection("lessons").orderBy("order")
-                .addSnapshotListener { snapshot, error ->
-                    if (error != null || snapshot == null) return@addSnapshotListener
-                    val finalBasic = snapshot.documents.mapNotNull { it.toObject(LessonData::class.java)?.copy(id = it.id) }
-                    rawBasicLessonsCache[category] = finalBasic
-                    tryBuildUI()
-                }
-        }
+        basicListener?.remove()
+        proListener?.remove()
+
+        basicListener = db.collection("career_categories").document(category)
+            .collection("lessons")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null) return@addSnapshotListener
+
+                val finalBasic = snapshot.documents.mapNotNull {
+                    it.toObject(LessonData::class.java)?.copy(id = it.id)
+                }.sortedBy { it.order }
+
+                rawBasicLessonsCache[category] = finalBasic
+                tryBuildUI()
+            }
 
         val proKey = "${category}_$career"
-        if (rawProLessonsCache[proKey] == null) {
-            proListener?.remove()
-            proListener = db.collection("career_categories").document(category)
-                .collection("careers").document(career).collection("lessons")
-                .orderBy("order")
-                .addSnapshotListener { snapshot, error ->
-                    if (error != null || snapshot == null) return@addSnapshotListener
-                    val finalPro = snapshot.documents.mapNotNull { it.toObject(LessonData::class.java)?.copy(id = it.id) }
-                    rawProLessonsCache[proKey] = finalPro
-                    tryBuildUI()
-                }
-        }
+
+        proListener = db.collection("career_categories").document(category)
+            .collection("careers").document(career).collection("lessons")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null) return@addSnapshotListener
+
+                val finalPro = snapshot.documents.mapNotNull {
+                    it.toObject(LessonData::class.java)?.copy(id = it.id)
+                }.sortedBy { it.order }
+
+                rawProLessonsCache[proKey] = finalPro
+                tryBuildUI()
+            }
     }
 
     private fun tryBuildUI() {
@@ -208,20 +204,31 @@ class CourseViewModel : ViewModel() {
         var basicCompletedIds = listOf<String>()
         var proCompletedIds = listOf<String>()
 
-        userDocumentSnapshot?.let { doc ->
-            if (doc.exists()) {
-                val progressMap = doc.get("progress") as? Map<String, Any>
-                val bigPicturesMap = progressMap?.get("big_pictures") as? Map<String, Any>
-                val categoryMap = bigPicturesMap?.get(category) as? Map<String, Any>
-                basicCompletedIds = categoryMap?.get("completedLessons") as? List<String> ?: emptyList()
+        try {
+            userDocumentSnapshot?.let { doc ->
+                if (doc.exists()) {
+                    val progressMap = doc.get("progress") as? Map<String, Any>
+                    val bigPicturesMap = progressMap?.get("big_pictures") as? Map<String, Any>
+                    val categoryMap = bigPicturesMap?.get(category) as? Map<String, Any>
+                    basicCompletedIds = categoryMap?.get("completedLessons") as? List<String> ?: emptyList()
 
-                val careersMap = progressMap?.get("careers") as? Map<String, Any>
-                val careerMap = careersMap?.get(career) as? Map<String, Any>
-                proCompletedIds = careerMap?.get("completedLessons") as? List<String> ?: emptyList()
+                    val careersMap = progressMap?.get("careers") as? Map<String, Any>
+                    val careerMap = careersMap?.get(career) as? Map<String, Any>
+                    proCompletedIds = careerMap?.get("completedLessons") as? List<String> ?: emptyList()
+                }
             }
+        } catch (e: Exception) {
+            Log.e("CourseViewModel", "Error parsing progress data safely", e)
         }
 
-        val curriculumItems = buildCurriculumList(basicLessons, proLessons, basicCompletedIds, proCompletedIds)
+        val cachedBasicForCategory = localBasicCompletedCache[category] ?: emptySet()
+        val proKey = "${category}_$career"
+        val cachedProForCareer = localProCompletedCache[proKey] ?: emptySet()
+
+        val finalBasicIds = (basicCompletedIds + cachedBasicForCategory).distinct()
+        val finalProIds = (proCompletedIds + cachedProForCareer).distinct()
+
+        val curriculumItems = buildCurriculumList(basicLessons, proLessons, finalBasicIds, finalProIds)
         updateCurriculum(category, career, curriculumItems)
         updateProgressFromList(curriculumItems)
     }
@@ -258,6 +265,13 @@ class CourseViewModel : ViewModel() {
     }
 
     fun unlockNextLesson(lessonId: String, lessonType: String, category: String, career: String) {
+        if (lessonType == "basic") {
+            localBasicCompletedCache.getOrPut(category) { mutableSetOf() }.add(lessonId)
+        } else {
+            val proKey = "${category}_$career"
+            localProCompletedCache.getOrPut(proKey) { mutableSetOf() }.add(lessonId)
+        }
+
         val currentList = _curriculumLiveData.value?.toMutableList() ?: return
 
         currentList.forEachIndexed { index, item ->

@@ -34,7 +34,7 @@
             android:layout_height="wrap_content"
             android:text="Loading question..."
             android:textColor="#111111"
-            android:textSize="18sp"
+            android:textSize="22sp"
             android:textStyle="bold"
             android:lineSpacingExtra="4dp"
             android:layout_marginBottom="20dp"/>

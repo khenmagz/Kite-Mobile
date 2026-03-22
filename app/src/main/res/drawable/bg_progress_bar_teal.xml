@@ -2,15 +2,16 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:id="@android:id/background">
         <shape>
-            <corners android:radius="8dp"/>
-            <solid android:color="#E5E7EB"/>
+            <corners android:radius="8dp" />
+            <solid android:color="#E2E8F0" />
         </shape>
     </item>
+
     <item android:id="@android:id/progress">
         <clip>
             <shape>
-                <corners android:radius="8dp"/>
-                <solid android:color="#14B8A6"/>
+                <corners android:radius="8dp" />
+                <solid android:color="#12AE9D" />
             </shape>
         </clip>
     </item>

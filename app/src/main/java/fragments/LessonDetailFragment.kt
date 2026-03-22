@@ -16,6 +16,7 @@ import com.google.android.material.button.MaterialButton
 class LessonDetailFragment : Fragment() {
 
     private lateinit var btnCompleteLesson: MaterialButton
+    private lateinit var btnSkipTimer: MaterialButton // 🔥 Added this
     private var lessonTimer: CountDownTimer? = null
 
     private var lessonId = ""
@@ -29,6 +30,7 @@ class LessonDetailFragment : Fragment() {
         val view = inflater.inflate(R.layout.fragment_lesson_detail, container, false)
 
         btnCompleteLesson = view.findViewById(R.id.btnCompleteLesson)
+        btnSkipTimer = view.findViewById(R.id.btnSkipTimer) // 🔥 Initialized this
         val ivBack = view.findViewById<ImageView>(R.id.ivBack)
         val tvTitle = view.findViewById<TextView>(R.id.tvLessonDetailTitle)
         val tvContent = view.findViewById<TextView>(R.id.tvLessonDetailContent)
@@ -62,7 +64,10 @@ class LessonDetailFragment : Fragment() {
             btnCompleteLesson.text = "Return to Curriculum"
             btnCompleteLesson.setBackgroundColor(android.graphics.Color.parseColor("#9CA3AF"))
             btnCompleteLesson.isEnabled = true
-        } else startLessonTimer()
+            btnSkipTimer.visibility = View.GONE // 🔥 Ensure skip is hidden if already complete
+        } else {
+            startLessonTimer()
+        }
 
         btnCompleteLesson.setOnClickListener {
             if (isAlreadyCompleted) {
@@ -70,6 +75,12 @@ class LessonDetailFragment : Fragment() {
             } else {
                 notifyLessonCompleted()
             }
+        }
+
+        // 🔥 Added click listener for Skip button
+        btnSkipTimer.setOnClickListener {
+            lessonTimer?.cancel() // Stop the timer safely
+            notifyLessonCompleted()
         }
 
         return view
@@ -84,6 +95,11 @@ class LessonDetailFragment : Fragment() {
             override fun onTick(millisUntilFinished: Long) {
                 val secondsLeft = millisUntilFinished / 1000
                 btnCompleteLesson.text = "Reading... (${secondsLeft}s)"
+
+                // 🔥 Show skip button after 7 seconds (when 8 seconds or less remain)
+                if (secondsLeft <= 8 && btnSkipTimer.visibility == View.GONE) {
+                    btnSkipTimer.visibility = View.VISIBLE
+                }
             }
             override fun onFinish() {
                 if (isAdded) {
@@ -91,6 +107,7 @@ class LessonDetailFragment : Fragment() {
                     btnCompleteLesson.text = "Complete Lesson"
                     btnCompleteLesson.setTextColor(Color.WHITE)
                     btnCompleteLesson.setBackgroundColor(android.graphics.Color.parseColor("#14B8A6"))
+                    btnSkipTimer.visibility = View.GONE // 🔥 Hide skip button when timer finishes naturally
                 }
             }
         }.start()
@@ -102,6 +119,7 @@ class LessonDetailFragment : Fragment() {
         btnCompleteLesson.text = "Completed!"
         btnCompleteLesson.setTextColor(Color.BLACK)
         btnCompleteLesson.setBackgroundColor(android.graphics.Color.parseColor("#9CA3AF"))
+        btnSkipTimer.visibility = View.GONE // 🔥 Hide skip button when clicked
 
         // Notify CurriculumFragment first
         parentFragmentManager.setFragmentResult(
@@ -121,7 +139,6 @@ class LessonDetailFragment : Fragment() {
 
         Toast.makeText(requireContext(), "Lesson marked completed!", Toast.LENGTH_SHORT).show()
     }
-
 
     override fun onDestroyView() {
         super.onDestroyView()
