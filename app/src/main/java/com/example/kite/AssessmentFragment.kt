@@ -3,6 +3,7 @@ package com.example.kite
 import android.app.AlertDialog
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -27,14 +28,15 @@ class AssessmentFragment : Fragment() {
 
     private lateinit var tvQuestion: TextView
     private lateinit var tvQuestionNumber: TextView
+    private lateinit var tvInstructions: TextView
     private lateinit var answersContainer: LinearLayout
     private lateinit var progressBar: ProgressBar
     private lateinit var btnBack: View
+    private lateinit var btnNext: Button // 🔥 Added Next Button
 
     private val db = FirebaseFirestore.getInstance()
     private val auth = FirebaseAuth.getInstance()
 
-    // 🔥 Injecting the CourseViewModel to access the RAM cache
     private val courseViewModel: CourseViewModel by activityViewModels()
 
     private var questionList = mutableListOf<Question>()
@@ -58,13 +60,14 @@ class AssessmentFragment : Fragment() {
 
         tvQuestion = view.findViewById(R.id.tvQuestion)
         tvQuestionNumber = view.findViewById(R.id.tvQuestionNumber)
+        tvInstructions = view.findViewById(R.id.tvInstructions)
         answersContainer = view.findViewById(R.id.answersContainer)
         progressBar = view.findViewById(R.id.progressBar)
         btnBack = view.findViewById(R.id.btnBack)
+        btnNext = view.findViewById(R.id.btnNext)
 
         currentQuestionIndex = 0
         questionList.clear()
-
         scores.keys.forEach { scores[it] = 0 }
 
         answersContainer.removeAllViews()
@@ -72,6 +75,7 @@ class AssessmentFragment : Fragment() {
         answersContainer.alpha = 1f
         tvQuestion.text = "Loading fast..."
         tvQuestionNumber.text = "Please wait"
+        tvInstructions.visibility = View.GONE
 
         backPressedCallback = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -101,7 +105,6 @@ class AssessmentFragment : Fragment() {
         dialogView.findViewById<Button>(R.id.btnConfirmExit).setOnClickListener {
             dialog.dismiss()
             backPressedCallback.isEnabled = false
-
             parentFragmentManager.popBackStack()
         }
 
@@ -113,12 +116,6 @@ class AssessmentFragment : Fragment() {
             showQuestion()
             return
         }
-
-        tvQuestion.alpha = 1f
-        answersContainer.alpha = 1f
-        answersContainer.removeAllViews()
-        tvQuestion.text = "Loading fast..."
-        tvQuestionNumber.text = "Please wait"
 
         courseViewModel.getAssessmentQuestionsInstantly { snapshot ->
             if (!isAdded) return@getAssessmentQuestionsInstantly
@@ -170,14 +167,38 @@ class AssessmentFragment : Fragment() {
         val question = questionList[currentQuestionIndex]
         tvQuestion.text = question.text
         tvQuestionNumber.text = "Question ${currentQuestionIndex + 1} of ${questionList.size}"
+        tvInstructions.visibility = View.VISIBLE
 
         answersContainer.removeAllViews()
+
+        // 🔥 STATE MANAGEMENT: Track which answers the user has tapped!
+        val selectedAnswers = mutableSetOf<Answer>()
+
+        // Reset Next Button state
+        btnNext.isEnabled = false
+        btnNext.alpha = 0.5f
 
         val scale = resources.displayMetrics.density
         val paddingPx = (16 * scale + 0.5f).toInt()
         val marginPx = (10 * scale + 0.5f).toInt()
         val cornerRadiusPx = 24f
 
+        // Helper to update button colors
+        fun updateButtonVisuals(btn: Button, isSelected: Boolean) {
+            val shape = GradientDrawable()
+            shape.shape = GradientDrawable.RECTANGLE
+            shape.cornerRadius = cornerRadiusPx
+            if (isSelected) {
+                shape.setColor(Color.parseColor("#0B7A6D")) // Dark green
+                btn.setTextColor(Color.WHITE)
+            } else {
+                shape.setColor(Color.WHITE)
+                btn.setTextColor(Color.BLACK)
+            }
+            btn.background = shape
+        }
+
+        // Generate the option buttons
         question.answers.forEachIndexed { index, answer ->
             val btn = Button(requireContext())
             val letter = ('A' + index).toString()
@@ -186,14 +207,9 @@ class AssessmentFragment : Fragment() {
             btn.isAllCaps = false
             btn.textAlignment = View.TEXT_ALIGNMENT_VIEW_START
             btn.setPadding(paddingPx, paddingPx, paddingPx, paddingPx)
-            btn.setTextColor(Color.BLACK)
             btn.elevation = 6f
 
-            val defaultShape = android.graphics.drawable.GradientDrawable()
-            defaultShape.shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-            defaultShape.cornerRadius = cornerRadiusPx
-            defaultShape.setColor(Color.WHITE)
-            btn.background = defaultShape
+            updateButtonVisuals(btn, false)
 
             val params = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -202,37 +218,53 @@ class AssessmentFragment : Fragment() {
             params.setMargins(0, marginPx, 0, marginPx)
             btn.layoutParams = params
 
+            // 🔥 SELECTION LOGIC
             btn.setOnClickListener {
-                scores[answer.value] = (scores[answer.value] ?: 0) + answer.points
-
-                for (i in 0 until answersContainer.childCount) {
-                    val child = answersContainer.getChildAt(i) as Button
-                    child.isEnabled = false
+                if (selectedAnswers.contains(answer)) {
+                    // Deselect
+                    selectedAnswers.remove(answer)
+                    updateButtonVisuals(btn, false)
+                } else {
+                    // Try to select
+                    if (selectedAnswers.size < 3) {
+                        selectedAnswers.add(answer)
+                        updateButtonVisuals(btn, true)
+                    } else {
+                        Toast.makeText(requireContext(), "You can only select up to 3 answers", Toast.LENGTH_SHORT).show()
+                    }
                 }
 
-                val selectedShape = android.graphics.drawable.GradientDrawable()
-                selectedShape.shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                selectedShape.cornerRadius = cornerRadiusPx
-                selectedShape.setColor(Color.parseColor("#0B7A6D"))
-                btn.background = selectedShape
-                btn.setTextColor(Color.WHITE)
-
-                btn.postDelayed({
-                    if (!isAdded) return@postDelayed
-                    tvQuestion.animate().alpha(0f).setDuration(200).start()
-                    answersContainer.animate().alpha(0f).setDuration(200).withEndAction {
-                        currentQuestionIndex++
-                        updateProgress()
-                        showQuestion()
-
-                        if (currentQuestionIndex < questionList.size && isAdded) {
-                            tvQuestion.animate().alpha(1f).setDuration(200).start()
-                            answersContainer.animate().alpha(1f).setDuration(200).start()
-                        }
-                    }.start()
-                }, 300)
+                // Unlock the next button if they have 2 or 3 selected
+                val isValid = selectedAnswers.size in 2..3
+                btnNext.isEnabled = isValid
+                btnNext.alpha = if (isValid) 1.0f else 0.5f
             }
+
             answersContainer.addView(btn)
+        }
+
+        // 🔥 NEXT BUTTON ACTION
+        btnNext.setOnClickListener {
+            // 1. Lock the button so they don't double tap
+            btnNext.isEnabled = false
+
+            // 2. Add up the points from ALL selected answers!
+            selectedAnswers.forEach { answer ->
+                scores[answer.value] = (scores[answer.value] ?: 0) + answer.points
+            }
+
+            // 3. Animate to next question
+            tvQuestion.animate().alpha(0f).setDuration(200).start()
+            answersContainer.animate().alpha(0f).setDuration(200).withEndAction {
+                currentQuestionIndex++
+                updateProgress()
+                showQuestion()
+
+                if (currentQuestionIndex < questionList.size && isAdded) {
+                    tvQuestion.animate().alpha(1f).setDuration(200).start()
+                    answersContainer.animate().alpha(1f).setDuration(200).start()
+                }
+            }.start()
         }
     }
 

@@ -1,4 +1,4 @@
-package com.example.kite
+package com.example.kite // Adjust your package name if needed
 
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -19,17 +19,13 @@ class UserManagementAdapter(
 ) : RecyclerView.Adapter<UserManagementAdapter.UserViewHolder>() {
 
     inner class UserViewHolder(view: View) : RecyclerView.ViewHolder(view) {
-        val avatarContainer: FrameLayout = view.findViewById(R.id.userAvatarContainer)
-        val avatarInitial: TextView = view.findViewById(R.id.userAvatarInitial)
-        val ivAvatarImage: ImageView = view.findViewById(R.id.ivAvatarImage) // Added ImageView
         val tvUserName: TextView = view.findViewById(R.id.tvUserName)
         val tvUserCourse: TextView = view.findViewById(R.id.tvUserCourse)
-
-        init {
-            view.setOnClickListener {
-                onUserClick(userList[adapterPosition])
-            }
-        }
+        val tvKiteId: TextView = view.findViewById(R.id.tvKiteId) // 🔥 NEW
+        val avatarInitial: TextView = view.findViewById(R.id.userAvatarInitial)
+        val ivAvatarImage: ImageView = view.findViewById(R.id.ivAvatarImage)
+        val avatarContainer: FrameLayout = view.findViewById(R.id.userAvatarContainer)
+        val iconContainer: FrameLayout = view.findViewById(R.id.iconContainer)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): UserViewHolder {
@@ -39,32 +35,31 @@ class UserManagementAdapter(
 
     override fun onBindViewHolder(holder: UserViewHolder, position: Int) {
         val user = userList[position]
-        holder.tvUserName.text = user.displayName.ifEmpty { "Unknown User" }
+
+        holder.tvUserName.text = user.displayName
+        // Limit string to 8 chars for the ID so it looks like a clean hash
+        holder.tvKiteId.text = "Kite ID: #${user.id.take(8).uppercase()}"
         holder.tvUserCourse.text = "Top Career: ${user.topCareer.replaceFirstChar { it.uppercase() }}"
 
-        // Avatar logic
+        // Avatar Logic
         if (user.photoUrl.isNotEmpty()) {
-            // Show Image, Hide Initial
             holder.avatarInitial.visibility = View.GONE
             holder.ivAvatarImage.visibility = View.VISIBLE
-
-            Glide.with(holder.itemView.context)
-                .load(user.photoUrl)
-                .circleCrop() // Makes it perfectly round
-                .into(holder.ivAvatarImage)
-
-            holder.avatarContainer.backgroundTintList = null // Remove color tint if image exists
+            Glide.with(holder.itemView.context).load(user.photoUrl).circleCrop().into(holder.ivAvatarImage)
         } else {
-            // Show Initial, Hide Image
             holder.avatarInitial.visibility = View.VISIBLE
             holder.ivAvatarImage.visibility = View.GONE
+            holder.avatarInitial.text = user.displayName.firstOrNull()?.uppercase() ?: "U"
 
-            val initial = user.displayName.firstOrNull()?.uppercase() ?: "U"
-            holder.avatarInitial.text = initial
-
+            // Set random color
             val colorHex = getAvatarColorHex(user.displayName)
+            holder.avatarInitial.setTextColor(Color.WHITE)
             holder.avatarContainer.backgroundTintList = ColorStateList.valueOf(Color.parseColor(colorHex))
         }
+
+        // Trigger the bottom sheet
+        holder.itemView.setOnClickListener { onUserClick(user) }
+        holder.iconContainer.setOnClickListener { onUserClick(user) }
     }
 
     override fun getItemCount() = userList.size

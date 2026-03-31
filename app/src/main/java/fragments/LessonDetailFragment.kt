@@ -3,6 +3,8 @@ package fragments
 import android.graphics.Color
 import android.os.Bundle
 import android.os.CountDownTimer
+import android.speech.tts.TextToSpeech // 🔥 Added TTS import
+import android.util.Log // 🔥 Added Log import
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -12,12 +14,19 @@ import android.widget.Toast
 import androidx.fragment.app.Fragment
 import com.example.kite.R
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView // 🔥 Added CardView import
+import java.util.Locale // 🔥 Added Locale import
 
-class LessonDetailFragment : Fragment() {
+// 🔥 Added TextToSpeech.OnInitListener
+class LessonDetailFragment : Fragment(), TextToSpeech.OnInitListener {
 
     private lateinit var btnCompleteLesson: MaterialButton
-    private lateinit var btnSkipTimer: MaterialButton // 🔥 Added this
+    private lateinit var btnSkipTimer: MaterialButton
     private var lessonTimer: CountDownTimer? = null
+
+    // 🔥 Text To Speech Variables
+    private var textToSpeech: TextToSpeech? = null
+    private var isSpeaking = false
 
     private var lessonId = ""
     private var category = ""
@@ -30,12 +39,19 @@ class LessonDetailFragment : Fragment() {
         val view = inflater.inflate(R.layout.fragment_lesson_detail, container, false)
 
         btnCompleteLesson = view.findViewById(R.id.btnCompleteLesson)
-        btnSkipTimer = view.findViewById(R.id.btnSkipTimer) // 🔥 Initialized this
+        btnSkipTimer = view.findViewById(R.id.btnSkipTimer)
         val ivBack = view.findViewById<ImageView>(R.id.ivBack)
         val tvTitle = view.findViewById<TextView>(R.id.tvLessonDetailTitle)
         val tvContent = view.findViewById<TextView>(R.id.tvLessonDetailContent)
         val tvExamplesHeader = view.findViewById<TextView>(R.id.tvExamplesHeader)
         val tvExamples = view.findViewById<TextView>(R.id.tvLessonDetailExamples)
+
+        // 🔥 Get TTS Views
+        val btnReadAloud = view.findViewById<MaterialCardView>(R.id.btnReadAloud)
+        val ivTtsIcon = view.findViewById<ImageView>(R.id.ivTtsIcon)
+
+        // 🔥 Initialize TextToSpeech engine
+        textToSpeech = TextToSpeech(requireContext(), this)
 
         // --- get arguments ---
         val title = arguments?.getString(ARG_TITLE) ?: ""
@@ -64,7 +80,7 @@ class LessonDetailFragment : Fragment() {
             btnCompleteLesson.text = "Return to Curriculum"
             btnCompleteLesson.setBackgroundColor(android.graphics.Color.parseColor("#9CA3AF"))
             btnCompleteLesson.isEnabled = true
-            btnSkipTimer.visibility = View.GONE // 🔥 Ensure skip is hidden if already complete
+            btnSkipTimer.visibility = View.GONE
         } else {
             startLessonTimer()
         }
@@ -77,13 +93,48 @@ class LessonDetailFragment : Fragment() {
             }
         }
 
-        // 🔥 Added click listener for Skip button
         btnSkipTimer.setOnClickListener {
-            lessonTimer?.cancel() // Stop the timer safely
+            lessonTimer?.cancel()
             notifyLessonCompleted()
         }
 
+        // 🔥 TTS Click Listener
+        btnReadAloud.setOnClickListener {
+            if (isSpeaking) {
+                // Stop it from speaking
+                textToSpeech?.stop()
+                isSpeaking = false
+                ivTtsIcon.setImageResource(android.R.drawable.ic_media_play)
+            } else {
+                // Build the text to read
+                var textToRead = "${title}. ${content.replace("\\n", ". ")}."
+
+                // Add examples if they exist
+                if (examples.isNotEmpty()) {
+                    textToRead += " Examples. " + examples.joinToString(". ")
+                }
+
+                // Start speaking
+                textToSpeech?.speak(textToRead, TextToSpeech.QUEUE_FLUSH, null, "")
+                isSpeaking = true
+                ivTtsIcon.setImageResource(android.R.drawable.ic_media_pause)
+            }
+        }
+
         return view
+    }
+
+    // 🔥 Initialize the TTS Language
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            val result = textToSpeech?.setLanguage(Locale.US)
+            if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                Log.e("TTS", "Language not supported")
+                Toast.makeText(requireContext(), "TTS not supported on this device", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            Log.e("TTS", "Initialization failed")
+        }
     }
 
     private fun startLessonTimer() {
@@ -96,7 +147,6 @@ class LessonDetailFragment : Fragment() {
                 val secondsLeft = millisUntilFinished / 1000
                 btnCompleteLesson.text = "Reading... (${secondsLeft}s)"
 
-                // 🔥 Show skip button after 7 seconds (when 8 seconds or less remain)
                 if (secondsLeft <= 8 && btnSkipTimer.visibility == View.GONE) {
                     btnSkipTimer.visibility = View.VISIBLE
                 }
@@ -107,21 +157,19 @@ class LessonDetailFragment : Fragment() {
                     btnCompleteLesson.text = "Complete Lesson"
                     btnCompleteLesson.setTextColor(Color.WHITE)
                     btnCompleteLesson.setBackgroundColor(android.graphics.Color.parseColor("#14B8A6"))
-                    btnSkipTimer.visibility = View.GONE // 🔥 Hide skip button when timer finishes naturally
+                    btnSkipTimer.visibility = View.GONE
                 }
             }
         }.start()
     }
 
     private fun notifyLessonCompleted() {
-        // Update UI immediately
         btnCompleteLesson.isEnabled = false
         btnCompleteLesson.text = "Completed!"
         btnCompleteLesson.setTextColor(Color.BLACK)
         btnCompleteLesson.setBackgroundColor(android.graphics.Color.parseColor("#9CA3AF"))
-        btnSkipTimer.visibility = View.GONE // 🔥 Hide skip button when clicked
+        btnSkipTimer.visibility = View.GONE
 
-        // Notify CurriculumFragment first
         parentFragmentManager.setFragmentResult(
             "lesson_request_key",
             Bundle().apply {
@@ -131,10 +179,7 @@ class LessonDetailFragment : Fragment() {
             }
         )
 
-        // Small delay to ensure CurriculumFragment handles the result
         parentFragmentManager.executePendingTransactions()
-
-        // Then pop back
         parentFragmentManager.popBackStack()
 
         Toast.makeText(requireContext(), "Lesson marked completed!", Toast.LENGTH_SHORT).show()
@@ -143,6 +188,12 @@ class LessonDetailFragment : Fragment() {
     override fun onDestroyView() {
         super.onDestroyView()
         lessonTimer?.cancel()
+
+        // 🔥 CRITICAL: Stop talking when the user leaves the page!
+        if (textToSpeech != null) {
+            textToSpeech?.stop()
+            textToSpeech?.shutdown()
+        }
     }
 
     companion object {

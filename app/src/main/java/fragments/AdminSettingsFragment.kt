@@ -57,6 +57,12 @@ class AdminSettingsFragment : Fragment() {
     private var isEditMode = false
     private var currentCoursesList: List<Map<String, Any>> = emptyList()
 
+    // 🔥 Pagination State Variables
+    private var allFetchedLessons: List<AdminLessonInput> = emptyList()
+    private var currentDisplayedLessonCount = 0
+    private val LESSON_CHUNK_SIZE = 6
+    private lateinit var btnLoadMore: MaterialButton
+
     // Launch gallery to pick image
     private val pickImageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -100,6 +106,22 @@ class AdminSettingsFragment : Fragment() {
 
         // Default state
         switchIsActive.visibility = View.GONE
+
+        // 🔥 Create the Load More button programmatically
+        btnLoadMore = MaterialButton(requireContext(), null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Load More Lessons"
+            setTextColor(android.graphics.Color.parseColor("#14B8A6"))
+            strokeColor = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#14B8A6"))
+            setOnClickListener { loadNextLessonChunk() }
+
+            // Add some margins so it looks clean
+            val params = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            params.setMargins(0, 16, 0, 16)
+            layoutParams = params
+        }
     }
 
     private fun setupToggleGroup() {
@@ -188,7 +210,14 @@ class AdminSettingsFragment : Fragment() {
         val btnAddExample = lessonView.findViewById<Button>(R.id.btnAddExample)
         val examplesContainer = lessonView.findViewById<LinearLayout>(R.id.examplesContainer)
 
-        tvHeader.text = "Lesson ${lessonsContainer.childCount + 1}"
+        // Calculate actual lesson number (excluding the load more button if it's there)
+        var actualLessonCount = 0
+        for (i in 0 until lessonsContainer.childCount) {
+            if (lessonsContainer.getChildAt(i).findViewById<TextView>(R.id.tvLessonHeader) != null) {
+                actualLessonCount++
+            }
+        }
+        tvHeader.text = "Lesson ${actualLessonCount + 1}"
 
         // If we are editing and have data, fill it in!
         if (prefilledData != null) {
@@ -207,7 +236,32 @@ class AdminSettingsFragment : Fragment() {
             examplesContainer.addView(exampleView)
         }
 
-        lessonsContainer.addView(lessonView)
+        // If btnLoadMore is currently in the container, we need to add the new lesson ABOVE it
+        if (btnLoadMore.parent == lessonsContainer) {
+            lessonsContainer.addView(lessonView, lessonsContainer.childCount - 1)
+        } else {
+            lessonsContainer.addView(lessonView)
+        }
+    }
+
+    // 🔥 Pagination Logic
+    private fun loadNextLessonChunk() {
+        // Remove the button briefly so new lessons append cleanly
+        lessonsContainer.removeView(btnLoadMore)
+
+        // Calculate how many we should show (cap it at the max array size)
+        val endIndex = minOf(currentDisplayedLessonCount + LESSON_CHUNK_SIZE, allFetchedLessons.size)
+
+        for (i in currentDisplayedLessonCount until endIndex) {
+            addLessonBlock(allFetchedLessons[i])
+        }
+
+        currentDisplayedLessonCount = endIndex
+
+        // If there are still more lessons hidden, put the Load More button back at the bottom
+        if (currentDisplayedLessonCount < allFetchedLessons.size) {
+            lessonsContainer.addView(btnLoadMore)
+        }
     }
 
     private fun populateCourseForm(course: Map<String, Any>) {
@@ -237,6 +291,8 @@ class AdminSettingsFragment : Fragment() {
 
         // Fetch lessons for this course
         lessonsContainer.removeAllViews() // Clear old lessons
+        allFetchedLessons = emptyList()
+        currentDisplayedLessonCount = 0
         viewModel.getLessonsForCourse(category, courseId)
     }
 
@@ -263,9 +319,14 @@ class AdminSettingsFragment : Fragment() {
 
         val parsedLessons = mutableListOf<AdminLessonInput>()
 
+        // 1. Grab data from the lessons actually visible on the screen
         for (i in 0 until lessonsContainer.childCount) {
             val lessonView = lessonsContainer.getChildAt(i)
             val etTitle = lessonView.findViewById<EditText>(R.id.etLessonTitle)
+
+            // 🔥 Safely skip non-lesson views (like our Load More Button)
+            if (etTitle == null) continue
+
             val etContent = lessonView.findViewById<EditText>(R.id.etLessonContent)
             val examplesContainer = lessonView.findViewById<LinearLayout>(R.id.examplesContainer)
 
@@ -282,7 +343,20 @@ class AdminSettingsFragment : Fragment() {
                     title = etTitle.text.toString().trim(),
                     content = etContent.text.toString().trim(),
                     examples = examplesList,
-                    order = i + 1
+                    order = parsedLessons.size + 1
+                )
+            )
+        }
+
+        // 🔥 2. Safely append all the hidden lessons the user didn't scroll down to load!
+        for (i in currentDisplayedLessonCount until allFetchedLessons.size) {
+            val unrenderedLesson = allFetchedLessons[i]
+            parsedLessons.add(
+                AdminLessonInput(
+                    title = unrenderedLesson.title,
+                    content = unrenderedLesson.content,
+                    examples = unrenderedLesson.examples,
+                    order = parsedLessons.size + 1
                 )
             )
         }
@@ -331,8 +405,14 @@ class AdminSettingsFragment : Fragment() {
         // Observe Lessons fetched to populate the UI
         viewModel.fetchedLessons.observe(viewLifecycleOwner) { lessons ->
             lessonsContainer.removeAllViews()
-            for (lesson in lessons) {
-                addLessonBlock(lesson)
+
+            // 🔥 Save them to memory instead of inflating all at once
+            allFetchedLessons = lessons
+            currentDisplayedLessonCount = 0
+
+            // Render the first chunk!
+            if (lessons.isNotEmpty()) {
+                loadNextLessonChunk()
             }
         }
 
@@ -397,5 +477,9 @@ class AdminSettingsFragment : Fragment() {
         existingImageUrl = null
         lessonsContainer.removeAllViews()
         switchIsActive.isChecked = true
+
+        // 🔥 Reset pagination states
+        allFetchedLessons = emptyList()
+        currentDisplayedLessonCount = 0
     }
 }

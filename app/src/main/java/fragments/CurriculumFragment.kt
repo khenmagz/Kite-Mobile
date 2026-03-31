@@ -21,14 +21,10 @@ import com.example.kite.QuizGenerator
 import com.example.kite.QuizQuestion
 import com.example.kite.R
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 class CurriculumFragment : Fragment() {
 
@@ -149,7 +145,7 @@ class CurriculumFragment : Fragment() {
             }
         }
 
-        // 🔥 UPDATED: Listen for the Quiz ending and pop the beautiful Modal!
+        // 🔥 Listen for the Quiz ending and pop the beautiful Modal!
         parentFragmentManager.setFragmentResultListener(
             "quiz_result_key",
             viewLifecycleOwner
@@ -163,19 +159,17 @@ class CurriculumFragment : Fragment() {
             val totalQuestions = bundle.getInt("total_questions", 0)
             val timeSpent = bundle.getString("time_spent", "00:00")
 
-            // 🔥 Catch the new data!
             val isFinalQuiz = bundle.getBoolean("is_final_quiz", false)
             val categoryStr = bundle.getString("category", "")
             val careerStr = bundle.getString("career", "")
 
-            // Pass EVERYTHING into the Modal
             val resultDialog = QuizResultDialogFragment.newInstance(
                 passed, score, totalQuestions, timeSpent, lessonId, lessonType, orderIndex, isFinalQuiz, categoryStr, careerStr
             )
             resultDialog.show(parentFragmentManager, "QUIZ_RESULT_MODAL")
         }
 
-        // 🔥 UPDATED: Listen for when they actually click the button inside the Modal
+        // 🔥 Listen for when they actually click the button inside the Modal
         parentFragmentManager.setFragmentResultListener(
             "quiz_result_action_key",
             viewLifecycleOwner
@@ -186,39 +180,46 @@ class CurriculumFragment : Fragment() {
                 val lessonType = bundle.getString("lesson_type") ?: return@setFragmentResultListener
                 val orderIndex = bundle.getInt("order_index")
 
-                // NOW we unlock the next lesson
                 completeLessonSafely(lessonId, lessonType, orderIndex)
 
-                // 🔥 NEW LOGIC: Check if this was the final quiz for this section
                 val maxOrderIndex = currentCurriculum
                     .filterIsInstance<CurriculumItem.Lesson>()
                     .filter { it.type == lessonType }
                     .maxOfOrNull { it.lessonData.order } ?: 0
 
                 if (orderIndex == maxOrderIndex) {
-                    // 1. Get the formatted details from ViewModel
-                    val certData = mainViewModel.getCertificateDetails(courseTitle, category, lessonType)
-
-                    // 2. Queue the certificate in memory so saveBulkProgress will catch it later!
-                    pendingCertificateData = certData
-                    hasPendingUpdates = true
 
                     val userId = auth.currentUser?.uid ?: "UNKNOWN"
-                    val userName = auth.currentUser?.displayName ?: "KITE Student"
+                    val currentUserName = auth.currentUser?.displayName ?: "Kite Student"
 
-                    // 3. BOOM! Trigger the Trophy Reveal instantly with the data
-                    val revealDialog = CertificateRevealDialogFragment.newInstance(
-                        studentName = userName,
-                        kiteId = userId,
-                        courseTitle = certData["courseName"]!!,
-                        dateEarned = certData["dateEarned"]!!
-                    )
-                    revealDialog.show(parentFragmentManager, "CERT_REVEAL_DIALOG")
+                    val courseId = if (lessonType == "basic") category else career
+
+                    mainViewModel.lockInAndGetCertificate(
+                        courseId = courseId,
+                        courseTitle = courseTitle,
+                        currentProfileName = currentUserName,
+                        category = category,
+                        lessonType = lessonType
+                    ) { lockedName, lockedDate ->
+
+                        // 🚀 THE FIX: We now pass the 'lockedName' directly into the map to be saved!
+                        val certData = mainViewModel.getCertificateDetails(courseTitle, category, lessonType, lockedName)
+                        pendingCertificateData = certData
+                        hasPendingUpdates = true
+
+                        val revealDialog = CertificateRevealDialogFragment.newInstance(
+                            studentName = lockedName,
+                            kiteId = userId,
+                            courseTitle = certData["courseName"] ?: courseTitle,
+                            dateEarned = lockedDate
+                        )
+                        revealDialog.show(parentFragmentManager, "CERT_REVEAL_DIALOG")
+                    }
                 }
             } else {
                 Log.d("QuizDebug", "Student clicked Try Again. Progress discarded.")
             }
-        } // <--- THIS WAS THE MISSING BRACKET THAT BROKE EVERYTHING!
+        }
 
         courseViewModel.startListeningToCurriculum(category, career)
     }
@@ -258,7 +259,6 @@ class CurriculumFragment : Fragment() {
             withContext(Dispatchers.Main) {
                 loadingDialog.dismiss()
                 if (generatedQuiz.isNotEmpty()) {
-                    // 🔥 UPDATED: Now passing isFinalQuiz, category, and career!
                     showQuizDialog(generatedQuiz, lessonId, lessonType, currentOrderIndex, isFinalQuiz)
                 } else {
                     Toast.makeText(requireContext(), "AI failed to generate quiz.", Toast.LENGTH_SHORT).show()
@@ -268,7 +268,6 @@ class CurriculumFragment : Fragment() {
     }
 
     private fun showQuizDialog(questions: List<QuizQuestion>, lessonId: String, lessonType: String, orderIndex: Int, isFinalQuiz: Boolean) {
-        // 🔥 UPDATED constructor call
         val quizDialog = QuizDialogFragment(questions, lessonId, lessonType, orderIndex, isFinalQuiz, category, career)
         quizDialog.show(parentFragmentManager, "AI_QUIZ_DIALOG")
     }
@@ -294,7 +293,10 @@ class CurriculumFragment : Fragment() {
     private fun goBackToCourses() {
         if (isNavigatingBack) return
         isNavigatingBack = true
+
+        // Ensure progress is saved off-thread before popping
         saveBulkProgress()
+
         requireActivity().supportFragmentManager.popBackStack()
     }
 
@@ -336,39 +338,34 @@ class CurriculumFragment : Fragment() {
     private fun saveBulkProgress() {
         if (!hasPendingUpdates) return
 
-        val dateFormat = SimpleDateFormat("MMMM dd, yyyy 'at' hh:mm:ss a zzzz", Locale.getDefault())
-        val formattedDate = dateFormat.format(Date())
+        // 1. Check if finished FIRST (while the pending sets still have data)
+        val isBasicFin = checkIfCourseIsFinished("basic")
+        val isProFin = checkIfCourseIsFinished("professional")
 
-        val updates = mutableMapOf<String, Any>()
+        // 2. Instantly copy data to local constants
+        val basicToSave = pendingBasicLessons.toList()
+        val proToSave = pendingProLessons.toList()
+        val basicHighest = pendingBasicHighestIndex
+        val proHighest = pendingProHighestIndex
+        val certDataToSave = pendingCertificateData
 
-        if (pendingBasicLessons.isNotEmpty()) {
-            val basePath = "progress.big_pictures.$category"
-            updates["$basePath.completedLessons"] = FieldValue.arrayUnion(*pendingBasicLessons.toTypedArray())
-            updates["$basePath.lastAccessedIndex"] = pendingBasicHighestIndex
-            updates["$basePath.lastUpdated"] = formattedDate
-            updates["$basePath.isFinished"] = checkIfCourseIsFinished("basic")
-        }
-
-        if (pendingProLessons.isNotEmpty()) {
-            val basePath = "progress.careers.$career"
-            updates["$basePath.completedLessons"] = FieldValue.arrayUnion(*pendingProLessons.toTypedArray())
-            updates["$basePath.lastAccessedIndex"] = pendingProHighestIndex
-            updates["$basePath.lastUpdated"] = formattedDate
-            updates["$basePath.isFinished"] = checkIfCourseIsFinished("professional")
-        }
-
-        pendingCertificateData?.let { cert ->
-            updates["earnedCertificates"] = FieldValue.arrayUnion(cert)
-        }
-
-        if (updates.isEmpty()) return
-
+        // 3. Reset the Fragment's state instantly
         hasPendingUpdates = false
         pendingBasicLessons.clear()
         pendingProLessons.clear()
         pendingCertificateData = null
 
-        mainViewModel.saveBulkProgressUpdates(updates)
+        mainViewModel.batchSaveCourseProgress(
+            category = category,
+            career = career,
+            basicLessons = basicToSave,
+            basicHighestIndex = basicHighest,
+            isBasicFinished = isBasicFin,
+            proLessons = proToSave,
+            proHighestIndex = proHighest,
+            isProFinished = isProFin,
+            certData = certDataToSave
+        )
     }
 
     companion object {

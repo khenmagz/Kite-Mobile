@@ -12,7 +12,8 @@ data class UserModel(
     val courseProgressData: List<ProgressItem> = emptyList(),
     val careerProgressData: List<ProgressItem> = emptyList(),
     // 🔥 Assessment map
-    val assessmentResults: Map<String, Long> = emptyMap()
+    val assessmentResults: Map<String, Long> = emptyMap(),
+    val certificates: List<String> = emptyList()
 )
 
 data class ProgressItem(

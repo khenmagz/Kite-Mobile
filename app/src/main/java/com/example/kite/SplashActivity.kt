@@ -1,5 +1,8 @@
 package com.example.kite
 
+// 🔥 Make sure to import your actual main app activity here!
+// import activities.AdminMainActivity // 🚨 Import your Admin Activity here!
+import activities.AdminMainActivity
 import activities.MainActivity
 import android.animation.ValueAnimator
 import android.content.Intent
@@ -13,11 +16,14 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.animation.doOnEnd
-
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 
 class SplashActivity : AppCompatActivity() {
 
-
+    private val auth = FirebaseAuth.getInstance()
+    private val firestore = FirebaseFirestore.getInstance()
+    private var nextScreenIntent: Intent? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,12 +39,12 @@ class SplashActivity : AppCompatActivity() {
             val textBounds = android.graphics.Rect()
             val paint = titleTextView.paint
             paint.getTextBounds(titleTextView.text.toString(), 0, titleTextView.text.length, textBounds)
-
-            // Set height to exact text height
             titleTextView.height = textBounds.height()
         }
 
-        startActivity(intent)
+        // 🔥 Start checking the session in the background immediately!
+        determineNextScreen()
+
         // Initial states
         title.alpha = 0f
         tagline.alpha = 0f
@@ -66,37 +72,26 @@ class SplashActivity : AppCompatActivity() {
                 .translationY(0f)
                 .scaleX(1.1f)
                 .scaleY(1.1f)
-                .setDuration(1000) // slightly longer
+                .setDuration(1000)
                 .setInterpolator(OvershootInterpolator(1.0f))
                 .withEndAction {
-                    // Settle kite scale
-                    kiteIcon.animate()
-                        .scaleX(1f)
-                        .scaleY(1f)
-                        .setDuration(500)
-                        .setInterpolator(DecelerateInterpolator())
-                        .start()
+                    kiteIcon.animate().scaleX(1f).scaleY(1f).setDuration(500).setInterpolator(DecelerateInterpolator()).start()
 
                     // PHASE 2: Slide left & animate text
-                    val slideDuration = 1000L // longer slide
+                    val slideDuration = 1000L
                     val slideAnimator = ValueAnimator.ofFloat(startX, 0f)
                     slideAnimator.duration = slideDuration
                     slideAnimator.addUpdateListener { anim ->
                         val value = anim.animatedValue as Float
                         kiteIcon.translationX = value
 
-
                         val fraction = 1f - (value / startX)
                         kiteIcon.rotation = -8f * fraction
 
-                        // --- Title staggered fade-in per letter ---
                         title.alpha = fraction
                         title.scaleX = 0.8f + 0.2f * fraction
                         title.scaleY = 0.8f + 0.2f * fraction
 
-                        // Staggered letter effect for tagline
-                        val taglineText = tagline.text.toString()
-                        val taglineLetters = taglineText.length
                         tagline.alpha = fraction
                         tagline.scaleX = 0.8f + 0.2f * fraction
                         tagline.scaleY = 0.8f + 0.2f * fraction
@@ -106,27 +101,21 @@ class SplashActivity : AppCompatActivity() {
                         // PHASE 3: Keep splash visible longer for reading
                         kiteIcon.postDelayed({
                             try {
-                                val kiteFlyDuration = 1200L // kite flies slowly
-                                val textFadeDuration = 600L // texts fade faster
+                                val kiteFlyDuration = 1200L
+                                val textFadeDuration = 600L
 
-                                // Kite flies to the right
-                                kiteIcon.animate()
-                                    .translationX(kiteIcon.rootView.width.toFloat()) // move off screen
-                                    .rotation(10f)
-                                    .setDuration(kiteFlyDuration)
-                                    .setInterpolator(DecelerateInterpolator())
-                                    .start()
+                                kiteIcon.animate().translationX(kiteIcon.rootView.width.toFloat()).rotation(10f).setDuration(kiteFlyDuration).setInterpolator(DecelerateInterpolator()).start()
 
-                                // Fade texts left-to-right faster
                                 fadeTextLeftToRight(title, textFadeDuration)
                                 fadeTextLeftToRight(tagline, textFadeDuration)
 
-                                // Start MainActivity after kite fly duration
+                                // 🔥 Animation is done! Use the pre-fetched intent.
                                 kiteIcon.postDelayed({
                                     try {
-                                        startActivity(Intent(this, MainActivity::class.java))
-                                        R.anim.activity_fade_in
-                                        R.anim.activity_fade_out
+                                        // If network is slow and it's not ready yet, default to Login (MainActivity)
+                                        val finalIntent = nextScreenIntent ?: Intent(this, MainActivity::class.java)
+                                        startActivity(finalIntent)
+                                        overridePendingTransition(R.anim.activity_fade_in, R.anim.activity_fade_out)
                                         finish()
                                     } catch (e: Exception) {
                                         e.printStackTrace()
@@ -136,12 +125,51 @@ class SplashActivity : AppCompatActivity() {
                             } catch (e: Exception) {
                                 e.printStackTrace()
                             }
-                        }, 1200) // extra pause for reading
+                        }, 1200)
                     }
                     slideAnimator.start()
-
                 }
                 .start()
+        }
+    }
+
+    // 🔥 UPGRADED: Now checks for Admin vs User roles!
+    private fun determineNextScreen() {
+        val user = auth.currentUser
+        if (user != null) {
+            // They have a session! Check their role and setup status.
+            firestore.collection("users").document(user.uid).get()
+                .addOnSuccessListener { doc ->
+                    if (doc.exists()) {
+                        val role = doc.getString("role") ?: "user" // default to user if missing
+
+                        if (role == "admin") {
+                            // 🚨 ROUTE ADMINS HERE 🚨
+                            // Change "AdminHomeActivity::class.java" to whatever your Admin dashboard is named!
+                            nextScreenIntent = Intent(this@SplashActivity, AdminMainActivity::class.java).apply {
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                            }
+                        } else {
+                            // ROUTE USERS HERE
+                            val isCompleted = doc.getBoolean("isProfileCompleted") ?: false
+                            val destClass = if (isCompleted) HomeActivity::class.java else UserSetupActivity::class.java
+
+                            nextScreenIntent = Intent(this@SplashActivity, destClass).apply {
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                            }
+                        }
+                    } else {
+                        // Edge case: User is logged in but has no Firestore doc. Send to login/setup.
+                        nextScreenIntent = Intent(this@SplashActivity, MainActivity::class.java)
+                    }
+                }
+                .addOnFailureListener {
+                    // If no internet or database fails, go to login to be safe
+                    nextScreenIntent = Intent(this@SplashActivity, MainActivity::class.java)
+                }
+        } else {
+            // No session. Send to Login (MainActivity)
+            nextScreenIntent = Intent(this@SplashActivity, MainActivity::class.java)
         }
     }
 
@@ -155,14 +183,9 @@ class SplashActivity : AppCompatActivity() {
 
         for (i in text.indices) {
             handler.postDelayed({
-                spannable.setSpan(
-                    ForegroundColorSpan(Color.TRANSPARENT),
-                    i, i + 1,
-                    0
-                )
+                spannable.setSpan(ForegroundColorSpan(Color.TRANSPARENT), i, i + 1, 0)
                 textView.text = spannable
             }, i * delayPerChar)
         }
     }
-
 }

@@ -39,7 +39,6 @@ class HomeFragment : Fragment() {
     private lateinit var homeAvatarLetterTv: TextView
     private lateinit var homeIvProfilePic: ShapeableImageView
 
-    // 🔥 Added Shimmer Views
     private lateinit var shimmerHomeLayout: com.facebook.shimmer.ShimmerFrameLayout
     private lateinit var mainContentContainer: LinearLayout
 
@@ -53,7 +52,6 @@ class HomeFragment : Fragment() {
     private lateinit var btnExplorePath: MaterialButton
     private lateinit var btnRetakeAssessment: MaterialButton
 
-    // AI Views
     private lateinit var cardAiInsight: MaterialCardView
     private lateinit var aiLoadingProgress: ProgressBar
     private lateinit var tvAiInsightContent: TextView
@@ -61,11 +59,39 @@ class HomeFragment : Fragment() {
     private val mainViewModel: MainViewModel by activityViewModels()
     private val courseViewModel: CourseViewModel by activityViewModels()
 
-    // CACHE VARIABLES to prevent infinite reloading
     private var cachedInsight: String? = null
     private var currentCareerForInsight: String? = null
-    // 🔥 Track the loaded career to prevent UI reloading when photo updates
     private var loadedCareerId: String? = null
+
+    // 🔥 NEW: The Optimistic Shield. This remembers what we expect to load.
+    private var expectedOptimisticCareer: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        // 🔥 NEW: Listen for the instant result from the Assessment/Result Fragment!
+        parentFragmentManager.setFragmentResultListener("assessment_result", this) { _, bundle ->
+            val newCareer = bundle.getString("topCareer") ?: return@setFragmentResultListener
+            val newPercent = bundle.getInt("matchPercentage", 0)
+
+            // 1. Raise the shield! Ignore old Firebase data.
+            expectedOptimisticCareer = newCareer
+
+            // 2. Clear out the old AI and UI cache
+            cachedInsight = null
+            currentCareerForInsight = null
+            loadedCareerId = null
+
+            // 3. Throw up the loading shimmer instantly
+            layoutResultState.visibility = View.GONE
+            shimmerHomeLayout.visibility = View.VISIBLE
+            shimmerHomeLayout.startShimmer()
+            mainContentContainer.visibility = View.GONE
+
+            // 4. Instantly load the new category details!
+            loadCategoryDetails(newCareer, newPercent)
+        }
+    }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val view = inflater.inflate(R.layout.fragment_home, container, false)
@@ -93,7 +119,6 @@ class HomeFragment : Fragment() {
         aiLoadingProgress = view.findViewById(R.id.aiLoadingProgress)
         tvAiInsightContent = view.findViewById(R.id.tvAiInsightContent)
 
-        // Start shimmering immediately!
         shimmerHomeLayout.startShimmer()
 
         btnAssessment.setOnClickListener { openAssessmentFragment() }
@@ -136,8 +161,15 @@ class HomeFragment : Fragment() {
         val topCareer = data["topCareer"] as? String ?: ""
         val resultsMap = data["assessmentResults"] as? Map<String, Number>
 
-        // 🔥 FIX: If the career hasn't changed and we already loaded it, stop here.
-        // This prevents the page from re-animating just because the photo changed!
+        // 🔥 THE SHIELD: If we are expecting a new career from a retake,
+        // ignore Firebase until it catches up and sends the correct new career!
+        if (expectedOptimisticCareer != null && topCareer != expectedOptimisticCareer) {
+            return // Skip UI update, let the shimmer keep spinning!
+        } else if (topCareer == expectedOptimisticCareer) {
+            // Firebase finally caught up! Drop the shield.
+            expectedOptimisticCareer = null
+        }
+
         if (layoutResultState.visibility == View.VISIBLE && loadedCareerId == topCareer) {
             shimmerHomeLayout.stopShimmer()
             shimmerHomeLayout.visibility = View.GONE
@@ -176,7 +208,7 @@ class HomeFragment : Fragment() {
 
             parentFragmentManager.beginTransaction()
                 .replace(R.id.fragmentContainer, AssessmentFragment())
-                .addToBackStack(null) // 🔥 ADD THIS LINE!
+                .addToBackStack(null)
                 .commit()
         }
 
@@ -189,7 +221,7 @@ class HomeFragment : Fragment() {
                 showEmptyState()
                 return@getCategoryData
             }
-            loadedCareerId = category // Save the ID so we know it's loaded
+            loadedCareerId = category
             applyCategoryDataToUI(data, percent, category)
         }
     }
@@ -232,7 +264,7 @@ class HomeFragment : Fragment() {
         aiLoadingProgress.visibility = View.VISIBLE
         tvAiInsightContent.visibility = View.GONE
 
-        val apiKey = ""
+        val apiKey = "AIzaSyClyTZjnQkgxTGINxMEFwdys3OAGEuc39c"
 
         val generativeModel = GenerativeModel(
             modelName = "gemini-2.5-flash",
@@ -287,8 +319,12 @@ class HomeFragment : Fragment() {
         if (!photoUrl.isNullOrEmpty()) {
             homeIvProfilePic.visibility = View.VISIBLE
             homeAvatarLetterTv.visibility = View.GONE
-            // 🔥 FIX: Safe Glide load
-            if (isAdded) Glide.with(requireContext()).load(photoUrl).into(homeIvProfilePic)
+
+            val currentLoadedUrl = homeIvProfilePic.getTag(R.id.homeIvProfilePic) as? String
+            if (currentLoadedUrl != photoUrl && isAdded) {
+                Glide.with(requireContext()).load(photoUrl).into(homeIvProfilePic)
+                homeIvProfilePic.setTag(R.id.homeIvProfilePic, photoUrl)
+            }
         } else {
             homeIvProfilePic.visibility = View.GONE
             homeAvatarLetterTv.visibility = View.VISIBLE
@@ -296,6 +332,7 @@ class HomeFragment : Fragment() {
             homeAvatarLetterTv.text = name.firstOrNull()?.uppercase() ?: "U"
             homeAvatarContainer.backgroundTintList =
                 ColorStateList.valueOf(Color.parseColor(colorHex))
+            homeIvProfilePic.setTag(R.id.homeIvProfilePic, null)
         }
     }
 

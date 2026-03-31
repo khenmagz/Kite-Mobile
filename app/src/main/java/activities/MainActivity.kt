@@ -11,6 +11,7 @@ import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.constraintlayout.widget.ConstraintLayout
+import com.example.kite.HomeActivity
 import com.example.kite.LoginBottomSheetFragment
 import com.example.kite.R
 import com.example.kite.RegisterBottomSheetFragment
@@ -101,7 +102,10 @@ class MainActivity : AppCompatActivity() {
         firestore.collection("users").document(uid).get()
             .addOnSuccessListener { doc ->
                 val isCompleted = doc.getBoolean("isProfileCompleted") ?: false
-                val destination = if (isCompleted) MainActivity::class.java else UserSetupActivity::class.java
+
+                // 🚨 REPLACE YourHomeActivity::class.java WITH YOUR ACTUAL MAIN APP ACTIVITY! 🚨
+                val destination = if (isCompleted) HomeActivity::class.java else UserSetupActivity::class.java
+
                 startActivity(Intent(this, destination).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
                 })

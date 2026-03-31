@@ -135,6 +135,7 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
                 return@setOnClickListener
             }
 
+            // 🔥 UI OPTIMIZATION: Instantly lock the UI and show loading so it feels snappy!
             setLoadingState(true)
 
             auth.signInWithEmailAndPassword(email, password)
@@ -143,11 +144,13 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
 
                     if (!isAdded) return@addOnSuccessListener
 
+                    // Instantly clear the fields for security and a cleaner transition
                     emailEt.text.clear()
                     passwordEt.text.clear()
                     isPasswordVisible = false
                     togglePasswordIv.setImageResource(R.drawable.visibility_off)
 
+                    // ⚠️ We MUST check Firestore here to route Admins and Setup Users properly
                     firestore.collection("users").document(uid).get()
                         .addOnSuccessListener { doc ->
                             if (!isAdded) return@addOnSuccessListener
@@ -156,28 +159,17 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
                             val isProfileCompleted = doc.getBoolean("isProfileCompleted") ?: false
 
                             if (role == "admin") {
-                                Toast.makeText(
-                                    requireContext(),
-                                    "Welcome, Super Admin!",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                Toast.makeText(requireContext(), "Welcome, Super Admin!", Toast.LENGTH_SHORT).show()
                                 val intent = Intent(requireContext(), AdminMainActivity::class.java)
-                                intent.flags =
-                                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                                intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
                                 startActivity(intent)
                             } else {
                                 if (isProfileCompleted) {
-                                    Toast.makeText(
-                                        requireContext(),
-                                        "Login successful",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
                                     val intent = Intent(requireContext(), HomeActivity::class.java)
                                     intent.putExtra("uid", uid)
                                     startActivity(intent)
                                 } else {
-                                    val intent =
-                                        Intent(requireContext(), UserSetupActivity::class.java)
+                                    val intent = Intent(requireContext(), UserSetupActivity::class.java)
                                     intent.putExtra("uid", uid)
                                     startActivity(intent)
                                 }
@@ -185,12 +177,15 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
                             dismiss()
                         }
                         .addOnFailureListener {
-                            if (isAdded) setLoadingState(false)
+                            if (isAdded) {
+                                setLoadingState(false)
+                                Toast.makeText(requireContext(), "Failed to fetch user data.", Toast.LENGTH_SHORT).show()
+                            }
                         }
                 }
                 .addOnFailureListener { e ->
                     if (!isAdded) return@addOnFailureListener
-                    setLoadingState(false)
+                    setLoadingState(false) // ❌ Unlock UI instantly if it fails
                     when (e) {
                         is FirebaseAuthInvalidUserException -> Toast.makeText(
                             requireContext(),
@@ -204,8 +199,7 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
                             Toast.LENGTH_SHORT
                         ).show()
 
-                        else -> Toast.makeText(requireContext(), e.message, Toast.LENGTH_SHORT)
-                            .show()
+                        else -> Toast.makeText(requireContext(), e.message, Toast.LENGTH_SHORT).show()
                     }
                 }
         }
@@ -220,6 +214,7 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
         return view
     }
 
+    // ... (Your Forgot Password and OTP dialog code remains exactly the same!)
     private fun showForgotPasswordDialog() {
         val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_custom_forgot, null)
         val builder = AlertDialog.Builder(requireContext(), R.style.TransparentBottomSheetDialog)
@@ -307,7 +302,6 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
         val btnCancel = dialogView.findViewById<Button>(R.id.btnDialogOtpCancel)
         val btnReset = dialogView.findViewById<Button>(R.id.btnDialogOtpReset)
 
-        // Password Visibility Toggle Logic for New Password
         var isPasswordVisible = false
         ivTogglePassword.setOnClickListener {
             isPasswordVisible = !isPasswordVisible
@@ -321,7 +315,6 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
             etNewPassword.setSelection(etNewPassword.text.length)
         }
 
-        // Confirm Password Visibility Toggle Logic
         var isConfirmPasswordVisible = false
         ivToggleConfirmPassword.setOnClickListener {
             isConfirmPasswordVisible = !isConfirmPasswordVisible
@@ -339,8 +332,6 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
         val colorValid = android.graphics.Color.parseColor("#4CAF50")
         val colorInvalid = android.graphics.Color.parseColor("#999999")
 
-        // 🔥 This TextWatcher is ONLY attached to etNewPassword.
-        // The Confirm Password field will NOT trigger these metrics.
         etNewPassword.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -353,13 +344,11 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
                 val hasNumber = password.any { it.isDigit() }
                 val hasSpecial = password.any { !it.isLetterOrDigit() }
 
-                // Change colors dynamically based ONLY on the New Password field
                 tvCritLength.setTextColor(if (hasLength) colorValid else colorInvalid)
                 tvCritUpper.setTextColor(if (hasUpper) colorValid else colorInvalid)
                 tvCritNumber.setTextColor(if (hasNumber) colorValid else colorInvalid)
                 tvCritSpecial.setTextColor(if (hasSpecial) colorValid else colorInvalid)
 
-                // Update the master boolean
                 isPasswordValid = hasLength && hasUpper && hasNumber && hasSpecial
             }
         })
@@ -378,19 +367,16 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
                 return@setOnClickListener
             }
 
-            // Checks if the New Password met the criteria
             if (!isPasswordValid) {
                 Toast.makeText(requireContext(), "Please ensure your New Password meets all criteria.", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
 
-            // 🔥 Checks if the Confirm Password perfectly matches the New Password
             if (newPass != confirmPass) {
                 Toast.makeText(requireContext(), "Passwords do not match! Please verify.", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
 
-            // Send to Vercel!
             verifyOtpAndResetPassword(email, otp, newPass)
             dialog.dismiss()
         }
@@ -489,9 +475,13 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
                         }
 
                         val isProfileCompleted = doc.getBoolean("isProfileCompleted") ?: false
+                        val role = doc.getString("role") ?: "user"
 
-                        if (isProfileCompleted) {
-                            Toast.makeText(requireContext(), "Google login successful", Toast.LENGTH_SHORT).show()
+                        if (role == "admin") {
+                            val intent = Intent(requireContext(), AdminMainActivity::class.java)
+                            intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                            startActivity(intent)
+                        } else if (isProfileCompleted) {
                             val intent = Intent(requireContext(), HomeActivity::class.java)
                             intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
                             intent.putExtra("uid", user.uid)
@@ -502,6 +492,9 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
                             startActivity(intent)
                         }
                         dismiss()
+                    }
+                    .addOnFailureListener {
+                        if (isAdded) setLoadingState(false)
                     }
             }
             .addOnFailureListener {
@@ -514,7 +507,12 @@ class LoginBottomSheetFragment : BottomSheetDialogFragment() {
     private fun setLoadingState(isLoading: Boolean) {
         loginBtn.isEnabled = !isLoading
         googleBtn.isEnabled = !isLoading
-        loginBtn.text = if (isLoading) "Please wait..." else "Login"
+        // Changed this to feel a bit more premium
+        loginBtn.text = if (isLoading) "Authenticating..." else "Login"
+
+        // Optional: If you want to dim the buttons while loading so it looks better
+        loginBtn.alpha = if (isLoading) 0.7f else 1.0f
+        googleBtn.alpha = if (isLoading) 0.7f else 1.0f
     }
 
     override fun onDismiss(dialog: android.content.DialogInterface) {

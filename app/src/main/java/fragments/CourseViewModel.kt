@@ -36,7 +36,6 @@ class CourseViewModel : ViewModel() {
     private val auth = FirebaseAuth.getInstance()
 
     private var userListener: ListenerRegistration? = null
-    private var isListeningToUser = false
     private var userDocumentSnapshot: DocumentSnapshot? = null
 
     private var currentCategory = ""
@@ -92,13 +91,12 @@ class CourseViewModel : ViewModel() {
                     val catId = catDoc.id
 
                     if (rawBasicLessonsCache[catId] == null) {
-                        // 🔥 FIX 1: Removed orderBy and filter to make it bulletproof
                         db.collection("career_categories").document(catId)
                             .collection("lessons")
                             .get().addOnSuccessListener { snap ->
                                 rawBasicLessonsCache[catId] = snap.documents.mapNotNull {
                                     it.toObject(LessonData::class.java)?.copy(id = it.id)
-                                }.sortedBy { it.order } // Sort safely in RAM instead!
+                                }.sortedBy { it.order }
 
                                 if (currentCategory == catId) tryBuildUI()
                             }
@@ -110,13 +108,12 @@ class CourseViewModel : ViewModel() {
                             val proKey = "${catId}_$carId"
 
                             if (rawProLessonsCache[proKey] == null) {
-                                // 🔥 FIX 2: Removed orderBy and filter for Pro lessons too!
                                 db.collection("career_categories").document(catId)
                                     .collection("careers").document(carId).collection("lessons")
                                     .get().addOnSuccessListener { snap ->
                                         rawProLessonsCache[proKey] = snap.documents.mapNotNull {
                                             it.toObject(LessonData::class.java)?.copy(id = it.id)
-                                        }.sortedBy { it.order } // Safe sorting!
+                                        }.sortedBy { it.order }
 
                                         if (currentCareer == carId) tryBuildUI()
                                     }
@@ -131,20 +128,26 @@ class CourseViewModel : ViewModel() {
     fun startListeningToCurriculum(category: String, career: String) {
         val userId = auth.currentUser?.uid ?: return
 
+        // If we are already listening to this exact course, just build UI and exit.
+        if (currentCategory == category && currentCareer == career && userListener != null) {
+            tryBuildUI()
+            return
+        }
+
         currentCategory = category
         currentCareer = career
 
         tryBuildUI()
 
-        if (!isListeningToUser) {
-            isListeningToUser = true
-            userListener = db.collection("users").document(userId)
-                .addSnapshotListener(MetadataChanges.INCLUDE) { document, error ->
-                    if (error != null) return@addSnapshotListener
-                    userDocumentSnapshot = document
-                    tryBuildUI()
-                }
-        }
+        // 🛑 Kill the old listener completely before making a new one
+        userListener?.remove()
+
+        userListener = db.collection("users").document(userId)
+            .addSnapshotListener(MetadataChanges.INCLUDE) { document, error ->
+                if (error != null) return@addSnapshotListener
+                userDocumentSnapshot = document
+                tryBuildUI()
+            }
 
         fetchLessonsForCurrentCourse()
     }
@@ -153,6 +156,7 @@ class CourseViewModel : ViewModel() {
         val category = currentCategory
         val career = currentCareer
 
+        // 🛑 Strict Cleanup for lesson listeners
         basicListener?.remove()
         proListener?.remove()
 
@@ -183,6 +187,18 @@ class CourseViewModel : ViewModel() {
                 rawProLessonsCache[proKey] = finalPro
                 tryBuildUI()
             }
+    }
+
+    // 🚀 THE MAGIC: A public function the Fragment can call to kill the listeners when it dies!
+    fun removeListeners() {
+        userListener?.remove()
+        userListener = null
+
+        basicListener?.remove()
+        basicListener = null
+
+        proListener?.remove()
+        proListener = null
     }
 
     private fun tryBuildUI() {
@@ -307,8 +323,6 @@ class CourseViewModel : ViewModel() {
 
     override fun onCleared() {
         super.onCleared()
-        userListener?.remove()
-        basicListener?.remove()
-        proListener?.remove()
+        removeListeners() // Keep it clean here too!
     }
 }

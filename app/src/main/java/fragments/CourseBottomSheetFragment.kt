@@ -2,6 +2,7 @@ package fragments
 
 import android.app.Dialog
 import android.os.Bundle
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -28,7 +29,6 @@ class CourseBottomSheetFragment : BottomSheetDialogFragment() {
     private var isFavorite = false
     private lateinit var ivFavorite: ImageView
 
-    // 🔥 THE FIX: Override the dialog creation to nuke the background permanently!
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         val dialog = super.onCreateDialog(savedInstanceState) as BottomSheetDialog
         dialog.setOnShowListener { dialogInterface ->
@@ -91,13 +91,15 @@ class CourseBottomSheetFragment : BottomSheetDialogFragment() {
         }
 
         btnStartCourse.setOnClickListener {
+            // Prevent double-clicking
             btnStartCourse.isEnabled = false
-            btnStartCourse.text = "Loading..."
 
             mainViewModel.clearCurrentLessons()
 
+            // Fire and forget the database update
             recordUniqueEnrollment(courseId, category)
 
+            // Dismiss the sheet and navigate
             dismiss()
 
             val curriculumFragment = CurriculumFragment.newInstance(
@@ -121,10 +123,10 @@ class CourseBottomSheetFragment : BottomSheetDialogFragment() {
         if (userId == null || courseId.isEmpty() || categoryId == "Uncategorized") return
 
         val dbCategoryKey = categoryId.lowercase().replace(" ", "_")
-
         val userRef = db.collection("users").document(userId)
 
-        userRef.get().addOnSuccessListener { doc ->
+        // 🚀 FIX: Use requireActivity() so the callback survives even after the BottomSheet is dismissed!
+        userRef.get().addOnSuccessListener(requireActivity()) { doc ->
             val enrolledCareers = doc.get("enrolled_careers") as? Map<String, Boolean> ?: emptyMap()
             val enrolledCategories = doc.get("enrolled_categories") as? Map<String, Boolean> ?: emptyMap()
 
@@ -132,32 +134,28 @@ class CourseBottomSheetFragment : BottomSheetDialogFragment() {
             val hasEnrolledCategory = enrolledCategories[dbCategoryKey] == true
 
             if (hasEnrolledCareer) {
-                android.util.Log.d("AnalyticsDebug", "⏭️ User already enrolled in this career. No increment.")
+                Log.d("AnalyticsDebug", "⏭️ User already enrolled in this career. No increment.")
                 return@addOnSuccessListener
             }
 
             val batch = db.batch()
-
             val categoryRef = db.collection("career_categories").document(dbCategoryKey)
             val careerRef = categoryRef.collection("careers").document(courseId)
 
-            // Update the specific nested Career
             batch.update(careerRef, "enrollmentCount", FieldValue.increment(1))
             batch.set(userRef, hashMapOf("enrolled_careers" to hashMapOf(courseId to true)), SetOptions.merge())
 
-            // Update the Category
             if (!hasEnrolledCategory) {
                 batch.update(categoryRef, "enrollmentCount", FieldValue.increment(1))
                 batch.set(userRef, hashMapOf("enrolled_categories" to hashMapOf(dbCategoryKey to true)), SetOptions.merge())
             }
 
-            // Commit all changes simultaneously
             batch.commit()
-                .addOnSuccessListener {
-                    android.util.Log.d("AnalyticsDebug", "✅ SUCCESS: Unique enrollment counts updated!")
+                .addOnSuccessListener(requireActivity()) {
+                    Log.d("AnalyticsDebug", "✅ SUCCESS: Unique enrollment counts updated!")
                 }
-                .addOnFailureListener { e ->
-                    android.util.Log.e("AnalyticsDebug", "❌ FIREBASE ERROR: ${e.message}")
+                .addOnFailureListener(requireActivity()) { e ->
+                    Log.e("AnalyticsDebug", "❌ FIREBASE ERROR: ${e.message}")
                 }
         }
     }
@@ -169,7 +167,7 @@ class CourseBottomSheetFragment : BottomSheetDialogFragment() {
         val userId = auth.currentUser?.uid ?: return
 
         db.collection("users").document(userId).get()
-            .addOnSuccessListener { document ->
+            .addOnSuccessListener(requireActivity()) { document ->
                 if (document.exists()) {
                     val favorites = document.get("favorites") as? List<String> ?: listOf()
                     isFavorite = favorites.contains(careerTitle)
@@ -185,11 +183,11 @@ class CourseBottomSheetFragment : BottomSheetDialogFragment() {
         if (isFavorite) {
             userRef.update("favorites", FieldValue.arrayRemove(careerTitle))
             isFavorite = false
-            Toast.makeText(context, "Removed from Favorites", Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext(), "Removed from Favorites", Toast.LENGTH_SHORT).show()
         } else {
             userRef.update("favorites", FieldValue.arrayUnion(careerTitle))
             isFavorite = true
-            Toast.makeText(context, "Added to Favorites!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext(), "Added to Favorites!", Toast.LENGTH_SHORT).show()
         }
         updateFavoriteIcon()
     }

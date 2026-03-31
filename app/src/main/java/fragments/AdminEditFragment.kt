@@ -1,9 +1,12 @@
 package fragments
 
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -18,7 +21,11 @@ class AdminEditFragment : Fragment() {
 
     private lateinit var rvAdminUsers: RecyclerView
     private lateinit var adapter: UserManagementAdapter
-    private val userList = mutableListOf<UserModel>()
+    private lateinit var etSearchUser: EditText // 🔥 NEW: Search input
+
+    private val userList = mutableListOf<UserModel>() // Master list from database
+    private val filteredList = mutableListOf<UserModel>() // Display list for the adapter
+
     private val db = FirebaseFirestore.getInstance()
 
     override fun onCreateView(
@@ -32,16 +39,47 @@ class AdminEditFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
 
         rvAdminUsers = view.findViewById(R.id.rvAdminUsers)
+        etSearchUser = view.findViewById(R.id.etSearchUser) // 🔥 NEW: Bind search bar
+
         rvAdminUsers.layoutManager = LinearLayoutManager(requireContext())
 
-        adapter = UserManagementAdapter(userList) { selectedUser ->
-            // Just show the sheet here. The UI logic belongs INSIDE the BottomSheet class!
+        // 🔥 CRITICAL: Pass filteredList to the adapter, NOT userList!
+        adapter = UserManagementAdapter(filteredList) { selectedUser ->
             val bottomSheet = UserDetailsBottomSheet(selectedUser)
             bottomSheet.show(childFragmentManager, "UserDetails")
         }
         rvAdminUsers.adapter = adapter
 
+        // 🔥 NEW: Listen for typing in the search bar
+        etSearchUser.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+
+            override fun afterTextChanged(s: Editable?) {
+                filterUsers(s.toString())
+            }
+        })
+
         fetchUsers()
+    }
+
+    // 🔥 NEW: The actual search logic
+    private fun filterUsers(query: String) {
+        filteredList.clear()
+        if (query.isEmpty()) {
+            filteredList.addAll(userList)
+        } else {
+            val lowerCaseQuery = query.lowercase()
+            for (user in userList) {
+                // Search by Name OR by Account ID!
+                if (user.displayName.lowercase().contains(lowerCaseQuery) ||
+                    user.id.lowercase().contains(lowerCaseQuery)
+                ) {
+                    filteredList.add(user)
+                }
+            }
+        }
+        adapter.notifyDataSetChanged()
     }
 
     private fun fetchUsers() {
@@ -50,6 +88,7 @@ class AdminEditFragment : Fragment() {
             .get()
             .addOnSuccessListener { documents ->
                 userList.clear()
+                filteredList.clear() // Clear display list too
 
                 for (doc in documents) {
                     val id = doc.id
@@ -58,11 +97,8 @@ class AdminEditFragment : Fragment() {
                     val educationLevel = doc.get("educationLevel")?.toString() ?: "N/A"
                     val topCareer = doc.get("topCareer")?.toString() ?: "None"
                     val assessmentDate = doc.get("assessmentDate")?.toString() ?: ""
-
-                    // Grab the image URL!
                     val photoUrl = doc.get("photoUrl")?.toString() ?: ""
 
-                    // 🔥 NEW: Parse Assessment Results safely!
                     val rawAssessmentMap = doc.get("assessmentResults") as? Map<String, Any> ?: emptyMap()
                     val parsedAssessmentResults = rawAssessmentMap.mapValues {
                         (it.value as? Number)?.toLong() ?: 0L
@@ -88,20 +124,21 @@ class AdminEditFragment : Fragment() {
                         careerList.add(ProgressItem(careerName, completedLessonsArray?.size ?: 0, isFinished))
                     }
 
-                    userList.add(
-                        UserModel(
-                            id = id,
-                            displayName = displayName,
-                            email = email,
-                            educationLevel = educationLevel,
-                            topCareer = topCareer,
-                            assessmentDate = assessmentDate,
-                            photoUrl = photoUrl,
-                            courseProgressData = courseList,
-                            careerProgressData = careerList,
-                            assessmentResults = parsedAssessmentResults // 🔥 Pass the scores here!
-                        )
+                    val userModel = UserModel(
+                        id = id,
+                        displayName = displayName,
+                        email = email,
+                        educationLevel = educationLevel,
+                        topCareer = topCareer,
+                        assessmentDate = assessmentDate,
+                        photoUrl = photoUrl,
+                        courseProgressData = courseList,
+                        careerProgressData = careerList,
+                        assessmentResults = parsedAssessmentResults
                     )
+
+                    userList.add(userModel)
+                    filteredList.add(userModel) // Add to display list initially
                 }
                 adapter.notifyDataSetChanged()
             }

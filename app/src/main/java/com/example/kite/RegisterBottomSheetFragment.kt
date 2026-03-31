@@ -12,7 +12,7 @@ import android.text.TextPaint
 import android.text.TextWatcher
 import android.text.method.LinkMovementMethod
 import android.text.style.ClickableSpan
-import android.util.Log // 🔥 Added for error logging
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -51,7 +51,7 @@ class RegisterBottomSheetFragment : BottomSheetDialogFragment() {
     private var isPasswordVisible = false
     private var isRePasswordVisible = false
     private var isTermsChecked = false
-    private var isPasswordValid = false // 🔥 Tracks password state globally
+    private var isPasswordValid = false
 
     private lateinit var registerBtn: Button
     private lateinit var googleBtn: LinearLayout
@@ -117,6 +117,20 @@ class RegisterBottomSheetFragment : BottomSheetDialogFragment() {
         val ruleUppercase = view.findViewById<TextView>(R.id.ruleUppercase)
         val ruleNumber = view.findViewById<TextView>(R.id.ruleNumber)
         val ruleSpecial = view.findViewById<TextView>(R.id.ruleSpecial)
+
+        // 🔥 UX UPGRADE: Hide the rules initially
+        val passwordRules = listOf(ruleLength, ruleUppercase, ruleNumber, ruleSpecial)
+        passwordRules.forEach { it.visibility = View.GONE }
+
+        // 🔥 Show them only when the user clicks the password field
+        passwordEt.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) {
+                passwordRules.forEach { it.visibility = View.VISIBLE }
+            } else if (passwordEt.text.isNullOrEmpty()) {
+                // If they click away and haven't typed anything, hide them again
+                passwordRules.forEach { it.visibility = View.GONE }
+            }
+        }
 
         togglePasswordIv.setOnClickListener {
             isPasswordVisible = !isPasswordVisible
@@ -243,7 +257,6 @@ class RegisterBottomSheetFragment : BottomSheetDialogFragment() {
                         .addOnSuccessListener {
                             if (!isAdded) return@addOnSuccessListener
 
-                            // 🔥 THE FIX: Log them out immediately so they don't auto-login
                             auth.signOut()
 
                             firstNameEt.text.clear()
@@ -260,9 +273,7 @@ class RegisterBottomSheetFragment : BottomSheetDialogFragment() {
 
                             Toast.makeText(requireContext(), "Registration successful! Please log in.", Toast.LENGTH_LONG).show()
 
-                            // 🔥 Removed onRegisterSuccess?.invoke(uid) so it doesn't navigate away
-
-                            dismiss() // Just close the sheet gracefully
+                            dismiss()
                         }
                         .addOnFailureListener {
                             if (isAdded) setLoadingState(false)
@@ -280,7 +291,7 @@ class RegisterBottomSheetFragment : BottomSheetDialogFragment() {
         }
 
         googleBtn.setOnClickListener {
-            setLoadingState(true) // 🔥 Prevent spam clicking
+            setLoadingState(true)
             googleSignInClient.signOut().addOnCompleteListener {
                 googleLauncher.launch(googleSignInClient.signInIntent)
             }
@@ -304,7 +315,6 @@ class RegisterBottomSheetFragment : BottomSheetDialogFragment() {
                             .addOnSuccessListener { doc ->
                                 if (!isAdded) return@addOnSuccessListener
 
-                                // If they don't exist in Firestore, create them
                                 if (!doc.exists()) {
                                     val userData = hashMapOf(
                                         "createdAt" to FieldValue.serverTimestamp(),
@@ -317,15 +327,12 @@ class RegisterBottomSheetFragment : BottomSheetDialogFragment() {
                                     firestore.collection("users").document(user.uid).set(userData)
                                 }
 
-                                // 🔥 THE FIX: Sign them out of Firebase and Google
                                 auth.signOut()
                                 googleSignInClient.signOut()
 
                                 Toast.makeText(requireContext(), "Account linked! Please log in to continue.", Toast.LENGTH_LONG).show()
 
-                                // 🔥 Removed onRegisterSuccess?.invoke(user.uid)
-
-                                dismiss() // Close the sheet
+                                dismiss()
                             }
                     }.addOnFailureListener {
                         if (isAdded) setLoadingState(false)
@@ -376,7 +383,6 @@ class RegisterBottomSheetFragment : BottomSheetDialogFragment() {
             }
     }
 
-    // 🔥 Helper to disable buttons while loading
     private fun setLoadingState(isLoading: Boolean) {
         registerBtn.isEnabled = !isLoading
         googleBtn.isEnabled = !isLoading

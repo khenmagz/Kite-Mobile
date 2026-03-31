@@ -73,21 +73,38 @@
                 android:textStyle="bold"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toEndOf="@id/sheetAvatarContainer"
-                app:layout_constraintTop_toTopOf="@id/sheetAvatarContainer"
-                app:layout_constraintBottom_toTopOf="@id/sheetTvEmail"/>
+                app:layout_constraintTop_toTopOf="@id/sheetAvatarContainer"/>
+
+            <TextView
+                android:id="@+id/sheetTvUserId"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:layout_marginTop="2dp"
+                android:background="@drawable/gradient_bottom_shadow"
+                android:backgroundTint="#E8F6F4"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="2dp"
+                android:text="ID: #123456"
+                android:textColor="#15A693"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:fontFamily="monospace"
+                app:layout_constraintStart_toEndOf="@id/sheetAvatarContainer"
+                app:layout_constraintTop_toBottomOf="@id/sheetTvName"/>
 
             <TextView
                 android:id="@+id/sheetTvEmail"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="16dp"
+                android:layout_marginTop="2dp"
                 android:text="email@example.com"
                 android:textColor="#757575"
                 android:textSize="15sp"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toEndOf="@id/sheetAvatarContainer"
-                app:layout_constraintTop_toBottomOf="@id/sheetTvName"
-                app:layout_constraintBottom_toBottomOf="@id/sheetAvatarContainer"/>
+                app:layout_constraintTop_toBottomOf="@id/sheetTvUserId"/>
         </androidx.constraintlayout.widget.ConstraintLayout>
 
         <com.google.android.material.card.MaterialCardView
@@ -192,7 +209,7 @@
                 android:layout_height="wrap_content"
                 android:text="Aptitude Breakdown"
                 android:textColor="#111111"
-                android:textSize="22sp"
+                android:textSize="20sp"
                 android:textStyle="bold"
                 android:layout_marginBottom="12dp"/>
 
@@ -217,9 +234,9 @@
                 android:layout_height="wrap_content"
                 android:text="Course Progress"
                 android:textColor="#111111"
-                android:textSize="22sp"
+                android:textSize="20sp"
                 android:textStyle="bold"
-                android:layout_marginBottom="16dp"/>
+                android:layout_marginBottom="12dp"/>
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvCourseProgress"
@@ -234,7 +251,7 @@
                 android:layout_height="wrap_content"
                 android:text="Career Progress"
                 android:textColor="#111111"
-                android:textSize="22sp"
+                android:textSize="20sp"
                 android:textStyle="bold"
                 android:layout_marginBottom="12dp"/>
 
@@ -243,8 +260,25 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:nestedScrollingEnabled="false"
-                android:layout_marginBottom="8dp"/>
-        </LinearLayout>
+                android:layout_marginBottom="24dp"/>
 
+            <TextView
+                android:id="@+id/tvCertificatesTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Earned Certificates"
+                android:textColor="#111111"
+                android:textSize="20sp"
+                android:textStyle="bold"
+                android:layout_marginBottom="12dp"
+                android:visibility="gone"/>
+
+            <LinearLayout
+                android:id="@+id/certificatesContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone"/>
+        </LinearLayout>
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

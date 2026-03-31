@@ -37,7 +37,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center"
-                    android:textColor="@color/white"
+                    android:textColor="#15A693"
                     android:textSize="22sp"
                     android:textStyle="bold" />
 
@@ -67,16 +67,27 @@
                 android:layout_height="wrap_content"
                 android:text="User Name"
                 android:textColor="#111111"
-                android:textSize="22sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvKiteId"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Kite ID: #12345"
+                android:textColor="#15A693"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:layout_marginTop="2dp"
+                android:fontFamily="monospace"/>
 
             <TextView
                 android:id="@+id/tvUserCourse"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Course: Healthcare"
+                android:text="Top Career: Healthcare"
                 android:textColor="#757575"
-                android:textSize="16sp"
+                android:textSize="14sp"
                 android:layout_marginTop="2dp"/>
         </LinearLayout>
 
@@ -94,7 +105,7 @@
                 android:layout_width="24dp"
                 android:layout_height="24dp"
                 android:layout_gravity="center"
-                android:src="@drawable/ic_edit1"
+                android:src="@android:drawable/ic_menu_edit"
                 app:tint="#15A693" />
         </FrameLayout>
 

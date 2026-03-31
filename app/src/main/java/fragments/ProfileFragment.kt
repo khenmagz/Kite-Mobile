@@ -53,7 +53,6 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
     private lateinit var educationLevelTv: TextView
     private lateinit var editProfileBtn: ImageView
 
-    // 🔥 NEW: Certificate Views
     private lateinit var rvCertificates: RecyclerView
     private lateinit var emptyCertTv: TextView
 
@@ -100,7 +99,6 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
         educationLevelTv = view.findViewById(R.id.educationLevelTv)
         editProfileBtn = view.findViewById(R.id.editProfileBtn)
 
-        // Bind Certificate views
         rvCertificates = view.findViewById(R.id.rvCertificates)
         emptyCertTv = view.findViewById(R.id.emptyCertTv)
 
@@ -109,9 +107,34 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
         editProfileBtn.setOnClickListener { showEditProfileDialog() }
 
         mainViewModel.startUserListener()
+
+        // 🚀 Observe standard user data (Name, Email, Certs, Avatar)
         mainViewModel.userData.observe(viewLifecycleOwner) { data ->
             applyUserData(data)
         }
+
+        // 🚀 NEW: Observe the pre-calculated Career Title from ViewModel!
+        mainViewModel.topCareerTitle.observe(viewLifecycleOwner) { title ->
+            topCareerTv.text = title
+            // Once we have the title, we can safely stop the shimmer!
+            stopShimmerAndShowContent()
+        }
+
+        mainViewModel.isProfileUpdating.observe(viewLifecycleOwner) { isUpdating ->
+            if (isUpdating) {
+                startShimmerAndHideContent()
+            } else {
+                // We rely on topCareerTitle to stop the shimmer so we don't blink early
+                // but just in case it takes too long, we can ensure it stops here too.
+                stopShimmerAndShowContent()
+            }
+        }
+    }
+
+    private fun startShimmerAndHideContent() {
+        profileContentContainer.visibility = View.GONE
+        shimmerProfileLayout.visibility = View.VISIBLE
+        shimmerProfileLayout.startShimmer()
     }
 
     private fun stopShimmerAndShowContent() {
@@ -179,39 +202,45 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
         if (!photoUrl.isNullOrEmpty()) {
             ivProfilePic.visibility = View.VISIBLE
             avatarLetterTv.visibility = View.GONE
-            if (isAdded) Glide.with(requireContext()).load(photoUrl).into(ivProfilePic)
+
+            val currentLoadedUrl = ivProfilePic.getTag(R.id.ivProfilePic) as? String
+            if (currentLoadedUrl != photoUrl && isAdded) {
+                Glide.with(requireContext()).load(photoUrl).into(ivProfilePic)
+                ivProfilePic.setTag(R.id.ivProfilePic, photoUrl)
+            }
         } else {
             ivProfilePic.visibility = View.GONE
             avatarLetterTv.visibility = View.VISIBLE
             val colorHex = AppCache.getAvatarColorHex(currentFirstName)
             avatarLetterTv.text = currentFirstName.firstOrNull()?.uppercase() ?: "U"
             avatarContainer.backgroundTintList = ColorStateList.valueOf(Color.parseColor(colorHex))
+            ivProfilePic.setTag(R.id.ivProfilePic, null)
         }
 
-        // 🔥 Extract and display the Certificates
-        val earnedCerts = data["earnedCertificates"] as? List<Map<String, String>> ?: emptyList()
-        if (earnedCerts.isEmpty()) {
+        // --- CERTIFICATES ---
+        val combinedCerts = mutableListOf<Map<String, String>>()
+        val lockedCertsMap = data["certificates"] as? Map<String, Map<String, String>>
+        lockedCertsMap?.values?.forEach { combinedCerts.add(it) }
+
+        val oldCertsArray = data["earnedCertificates"] as? List<Map<String, String>> ?: emptyList()
+        for (oldCert in oldCertsArray) {
+            val title = oldCert["courseName"] ?: continue
+            if (combinedCerts.none { it["courseTitle"] == title || it["courseName"] == title }) {
+                combinedCerts.add(oldCert)
+            }
+        }
+
+        if (combinedCerts.isEmpty()) {
             rvCertificates.visibility = View.GONE
             emptyCertTv.visibility = View.VISIBLE
         } else {
             emptyCertTv.visibility = View.GONE
             rvCertificates.visibility = View.VISIBLE
-            rvCertificates.adapter = CertificateAdapter(earnedCerts)
+            rvCertificates.adapter = CertificateAdapter(combinedCerts)
         }
 
-        val topCareerId = data["topCareer"] as? String ?: ""
-
-        if (topCareerId.isNotEmpty()) {
-            mainViewModel.getCategoryData(topCareerId) { categoryData ->
-                if (!isAdded) return@getCategoryData
-                val title = categoryData?.get("title") as? String ?: topCareerId.replaceFirstChar { it.uppercase() }
-                topCareerTv.text = title
-                stopShimmerAndShowContent()
-            }
-        } else {
-            topCareerTv.text = "Not specified"
-            stopShimmerAndShowContent()
-        }
+        // 🚀 The crazy career fetching logic is completely gone from here!
+        // The Fragment just waits for mainViewModel.topCareerTitle to update.
     }
 
     private fun showEditProfileDialog() {
@@ -274,7 +303,6 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
         dialog.show()
     }
 
-    // 🔥 NEW: Inner Adapter to render the Certificates List
     inner class CertificateAdapter(private val certs: List<Map<String, String>>) :
         RecyclerView.Adapter<CertificateAdapter.CertViewHolder>() {
 
@@ -285,14 +313,16 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
             init {
                 view.setOnClickListener {
                     val cert = certs[adapterPosition]
-                    val fullName = "$currentFirstName $currentLastName".trim()
+
+                    val lockedName = cert["issuedToName"] ?: "$currentFirstName $currentLastName".trim()
+                    val finalCourseTitle = cert["courseTitle"] ?: cert["courseName"] ?: "Course"
+
                     val userId = auth.currentUser?.uid ?: "UNKNOWN"
 
-                    // Re-launch the Reveal Dialog!
                     val revealDialog = CertificateRevealDialogFragment.newInstance(
-                        studentName = fullName,
+                        studentName = lockedName,
                         kiteId = userId,
-                        courseTitle = cert["courseName"] ?: "Course",
+                        courseTitle = finalCourseTitle,
                         dateEarned = cert["dateEarned"] ?: "Date"
                     )
                     revealDialog.show(parentFragmentManager, "CERT_REVEAL_DIALOG")
@@ -307,7 +337,7 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
 
         override fun onBindViewHolder(holder: CertViewHolder, position: Int) {
             val cert = certs[position]
-            holder.title.text = cert["courseName"] ?: "Unknown Course"
+            holder.title.text = cert["courseTitle"] ?: cert["courseName"] ?: "Unknown Course"
             holder.date.text = cert["dateEarned"] ?: "Unknown Date"
         }
 
